@@ -169,3 +169,73 @@ def test_compare_to_reference():
     assert stats["n"] == 2 and close(stats["max_2d"], 5.0)
     assert close(stats["rms_2d"], math.sqrt(25 / 2))
     assert c.compare_to_reference(stations, {})[1] == {"n": 0}
+
+
+# ── encodage des shapefiles Therion ────────────────────────────────────
+import speleo_encoding as senc
+
+
+def _fake_shp(tmpdir, name, dbf_bytes, cpg=None, ldid=0x00):
+    import os
+    base = os.path.join(str(tmpdir), name)
+    header = bytearray(32)
+    header[0] = 0x03
+    header[29] = ldid
+    with open(base + ".dbf", "wb") as fh:
+        fh.write(bytes(header) + dbf_bytes)
+    open(base + ".shp", "wb").close()
+    if cpg is not None:
+        with open(base + ".cpg", "w", encoding="ascii") as fh:
+            fh.write(cpg)
+    return base + ".shp"
+
+
+def test_encodage_cpg_utilise_si_contenu_non_utf8(tmp_path):
+    shp = _fake_shp(tmp_path, "a", "Salle des Chauves-souris".encode("cp1252"),
+                    cpg="ISO-8859-1")
+    enc, why = senc.detect_dbf_encoding(shp)
+    assert enc == "ISO-8859-1" and "cpg" in why
+
+
+def test_encodage_utf8_detecte(tmp_path):
+    shp = _fake_shp(tmp_path, "b", "Réseau de la Combe Élisée".encode("utf-8"))
+    enc, why = senc.detect_dbf_encoding(shp)
+    assert enc == "UTF-8" and "UTF-8" in why
+
+
+def test_encodage_cp1252_par_ldid(tmp_path):
+    shp = _fake_shp(tmp_path, "c", "Méandre étroit".encode("cp1252"), ldid=0x03)
+    enc, why = senc.detect_dbf_encoding(shp)
+    assert enc == "cp1252" and "DBF" in why
+
+
+def test_encodage_cp1252_par_defaut(tmp_path):
+    shp = _fake_shp(tmp_path, "d", "Méandre étroit".encode("cp1252"))
+    enc, _ = senc.detect_dbf_encoding(shp)
+    assert enc == "cp1252"
+
+
+def test_encodage_ascii_pur(tmp_path):
+    shp = _fake_shp(tmp_path, "e", b"Salle du Fond")
+    enc, why = senc.detect_dbf_encoding(shp)
+    assert enc == "UTF-8" and "ASCII" in why
+
+
+def test_encodage_cpg_alias_et_absence_dbf(tmp_path):
+    shp = _fake_shp(tmp_path, "f", b"x", cpg="ANSI")
+    assert senc.detect_dbf_encoding(shp)[0] == "cp1252"
+    assert senc.detect_dbf_encoding(str(tmp_path / "inexistant.shp"))[0] == "cp1252"
+
+
+def test_encodage_therion_entete_mensongere(tmp_path):
+    # cas réel : Therion écrit de l'UTF-8 mais déclare ANSI (LDID 0x57)
+    shp = _fake_shp(tmp_path, "th", "Réseau des Chauves-souris".encode("utf-8"), ldid=0x57)
+    enc, why = senc.detect_dbf_encoding(shp)
+    assert enc == "UTF-8" and "ignorée" in why and "cp1252" in why
+
+
+def test_encodage_cpg_mensonger(tmp_path):
+    # .cpg qui annonce UTF-8 sur des octets Windows-1252
+    shp = _fake_shp(tmp_path, "m", "Méandre étroit".encode("cp1252"), cpg="UTF-8", ldid=0x03)
+    enc, why = senc.detect_dbf_encoding(shp)
+    assert enc == "cp1252" and "dément" in why or "ne le sont pas" in why

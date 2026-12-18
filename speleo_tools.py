@@ -20,6 +20,7 @@ from qgis.core import (
     QgsCoordinateTransform, QgsApplication
 )
 from .speleo_compat import TYPE_INT, TYPE_DOUBLE, TYPE_STRING, field as _field
+from . import speleo_encoding as senc
 
 import numpy as np
 import heapq
@@ -27,12 +28,14 @@ import heapq
 from .speleo_utils import *
 from .install_dependencies import requires
 from .topo_ancienne_tab import TopoAncienneMixin, PointCollectorTool
+from .coupe_geol_tab import CoupeGeologiqueMixin
 from .speleo_provider import SpeleoToolsProvider
 
 # Charger l'interface .ui
 FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), 'speleo_dialog.ui'))
 
-class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
+class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
+                        QtWidgets.QDialog, FORM_CLASS):
     def __init__(self, parent=None, iface=None):
         super(SpeleoToolsDialog, self).__init__(parent)
         self.iface = iface
@@ -83,6 +86,11 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
         self.btnRunDolines.clicked.connect(self.main_find_dolines)
         # Onglet 6 — Topo ancienne
         self._ta_init()
+        # Onglet 7 — Coupe géologique
+        self._cg_init()
+        self.comboCgMesures.currentIndexChanged.connect(self._cg_remplir_champs_mesures)
+        self.comboCgPoints3D.currentIndexChanged.connect(self._cg_remplir_champs_points)
+        self.btnCgTableCouleurs.clicked.connect(self._cg_browse_table_couleurs)
 
         QgsProject.instance().layerWasAdded.connect(self.populate_layers)
         QgsProject.instance().layersWillBeRemoved.connect(self.populate_layers)
@@ -101,16 +109,21 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
         """Met à jour les listes de couches disponibles dans QGIS.
         Stocke l'ID de la couche comme userData pour éviter les collisions de noms."""
         combos_raster = [self.comboDEM, self.comboDEM2, self.comboProspectDEM, self.comboDolinesDEM,
-                         self.comboTaPlanLayer, self.comboTaCoupeLayer]
+                         self.comboTaPlanLayer, self.comboTaCoupeLayer, self.comboCgDEM,
+                         self.comboCgRaster]
         combos_vector = [self.comboCave, self.comboProfileLayer, self.comboProjEmprise]
         combos_lines  = [self.comboTaPlanLine, self.comboTaCoupeLine]   # lignes + choix par défaut
         combos_points = [self.comboTaRefLayer]                          # points seulement
+        combos_lignes_opt = [self.comboCgFailles, self.comboCgCavites]  # lignes, « aucune »
+        combos_points_opt = [self.comboCgMesures, self.comboCgPoints3D]  # points, « aucune »
+        combos_polygones = [self.comboCgGeol]                           # polygones seulement
 
         # Mémoriser les sélections courantes (par ID)
         def current_id(combo):
             return combo.currentData(Qt.UserRole)
 
-        all_combos = combos_raster + combos_vector + combos_lines + combos_points
+        all_combos = (combos_raster + combos_vector + combos_lines + combos_points
+                      + combos_lignes_opt + combos_points_opt + combos_polygones)
         prev_ids = {c: current_id(c) for c in all_combos}
 
         for combo in all_combos:
@@ -118,7 +131,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
             combo.clear()
         for combo in combos_lines:
             combo.addItem("— tracé SpeleoTools —", "")
-        for combo in combos_points:
+        for combo in combos_points + combos_lignes_opt + combos_points_opt:
             combo.addItem("— aucune —", "")
 
         for layer in QgsProject.instance().mapLayers().values():
@@ -131,8 +144,14 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
                 if layer.geometryType() == QgsWkbTypes.LineGeometry:
                     for combo in combos_lines:
                         combo.addItem(layer.name(), layer.id())
+                if layer.geometryType() == QgsWkbTypes.LineGeometry:
+                    for combo in combos_lignes_opt:
+                        combo.addItem(layer.name(), layer.id())
                 if layer.geometryType() == QgsWkbTypes.PointGeometry:
-                    for combo in combos_points:
+                    for combo in combos_points + combos_points_opt:
+                        combo.addItem(layer.name(), layer.id())
+                if layer.geometryType() == QgsWkbTypes.PolygonGeometry:
+                    for combo in combos_polygones:
                         combo.addItem(layer.name(), layer.id())
 
         # Restaurer les sélections précédentes
@@ -143,6 +162,19 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
                 if idx >= 0:
                     combo.setCurrentIndex(idx)
             combo.blockSignals(False)
+
+        # Les listes de champs suivent la couche choisie, y compris quand
+        # l'index n'a pas changé (une seule couche candidate, par exemple).
+        for nom in ("_cg_remplir_champs", "_cg_remplir_champs_mesures",
+                    "_cg_remplir_champs_points"):
+            fonction = getattr(self, nom, None)
+            if fonction is None:
+                continue
+            try:
+                fonction()
+            except Exception as e:
+                QgsMessageLog.logMessage("populate_layers/%s : %s" % (nom, e),
+                                         "SpeleoTools", Qgis.Warning)
 
     def disconnect_project_signals(self):
         """Débranche les signaux du projet (appelé au déchargement du plugin :
@@ -161,7 +193,8 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
         # l'outil de clic éventuellement actif ne doit pas survivre à la fenêtre
         try:
             tool = self.iface.mapCanvas().mapTool()
-            if isinstance(tool, PointCollectorTool):
+            from .coupe_geol_tab import LinePickerTool
+            if isinstance(tool, (PointCollectorTool, LinePickerTool)):
                 self.iface.mapCanvas().unsetMapTool(tool)
         except Exception:
             pass
@@ -306,8 +339,17 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
                 "Sélectionnez d'abord un fichier .thconfig valide.")
             return
         try:
-            with open(path, 'r', encoding='utf-8', errors='replace') as f:
-                content = f.read()
+            content = None
+            for enc in ("utf-8-sig", "utf-8", "cp1252", "ISO-8859-1"):
+                try:
+                    with open(path, 'r', encoding=enc) as f:
+                        content = f.read()
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if content is None:
+                with open(path, 'r', encoding='utf-8', errors='replace') as f:
+                    content = f.read()
             # Cherche : -projection [elevation XX] ou -projection [elevation XX.X]
             match = re.search(
                 r'-projection\s+\[\s*elevation\s+([\d.]+)\s*\]', content)
@@ -369,7 +411,9 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
 
         # ── CSV ──────────────────────────────────────────────────────
         csv_path = os.path.join(out_dir, name + ".csv")
-        with open(csv_path, 'w', newline='', encoding='utf-8') as csvfile:
+        # utf-8-sig : la marque d'ordre des octets évite les accents cassés
+        # quand le CSV est ouvert dans Excel
+        with open(csv_path, 'w', newline='', encoding='utf-8-sig') as csvfile:
             w = _csv.writer(csvfile)
             w.writerow(["X_distance_m", "Y_altitude_m"])
             for x, y in zip(xs, ys):
@@ -1191,23 +1235,25 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
         self.textLogTherion.append(msg)
         QtWidgets.QApplication.processEvents()
 
-    def _fix_shp(self, shp_path):
-        """Répare les géométries d'un SHP avec native:fixgeometries.
-        Retourne le chemin de la couche réparée (TEMPORARY_OUTPUT en mémoire QGIS).
-        En cas d'échec retourne le chemin original non réparé."""
+    def _fix_shp(self, source):
+        """Répare les géométries avec native:fixgeometries.
+        `source` est une couche déjà ouverte (avec son encodage) ou un chemin ;
+        la couche réparée hérite du texte déjà décodé. En cas d'échec, la
+        source est renvoyée telle quelle."""
+        label = source.name() if isinstance(source, QgsVectorLayer) else os.path.basename(source)
         try:
             result = processing.run(
                 "native:fixgeometries",
-                {'INPUT': shp_path, 'METHOD': 1, 'OUTPUT': 'TEMPORARY_OUTPUT'}
+                {'INPUT': source, 'METHOD': 1, 'OUTPUT': 'TEMPORARY_OUTPUT'}
             )
             fixed = result.get('OUTPUT')
             if fixed and (isinstance(fixed, QgsVectorLayer) and fixed.isValid() or
                           isinstance(fixed, str) and fixed):
-                self._tlog(f"   ✔ Géométries réparées : {os.path.basename(shp_path)}")
+                self._tlog(f"   ✔ Géométries réparées : {label}")
                 return fixed
         except Exception as e:
-            self._tlog(f"   ⚠ fixgeometries échoué ({e}) — SHP original utilisé")
-        return shp_path
+            self._tlog(f"   ⚠ fixgeometries échoué ({e}) — couche d'origine utilisée")
+        return source
 
     # ── Outils Processing natifs (plus besoin de geopandas/pandas) ────
     @staticmethod
@@ -1290,6 +1336,31 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
             raise IOError(f"Écriture {path} : {res[1]}")
         return path
 
+    ENCODINGS = ["", "UTF-8", "cp1252", "ISO-8859-1", "System"]
+
+    def _therion_encoding(self, shp_path):
+        """Encodage à appliquer aux attributs d'un shapefile Therion :
+        choix de l'utilisateur, ou détection si « Détection automatique »."""
+        idx = self.comboTherionEncoding.currentIndex()
+        if idx > 0:
+            return self.ENCODINGS[idx], "choisi dans l'onglet"
+        return senc.detect_dbf_encoding(shp_path)
+
+    def _open_therion_shp(self, shp_path, name, repair):
+        """Ouvre un shapefile Therion avec le bon encodage de texte."""
+        lyr = QgsVectorLayer(shp_path, name, "ogr")
+        if not lyr.isValid():
+            self._tlog(f"   ⚠ {name}.shp illisible")
+            return None
+        enc, why = self._therion_encoding(shp_path)
+        lyr.setProviderEncoding(enc)
+        self._tlog(f"   {name} : encodage {enc or 'système'} ({why})")
+        if repair:
+            fixed = self._fix_shp(lyr)
+            if isinstance(fixed, QgsVectorLayer) and fixed.isValid():
+                return fixed
+        return lyr
+
     def run_therion_import(self):
         """Import complet des sorties Therion (Shapefile → GeoPackage) :
         1. Réparation des géométries
@@ -1346,19 +1417,12 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
                 return
 
         def _open(name):
-            """Charge un SHP Therion et répare ses géométries si demandé."""
+            """Charge un SHP Therion (encodage du texte compris) et répare ses
+            géométries si demandé."""
             path = shp_path + name + '.shp'
             if not os.path.isfile(path):
                 return None
-            lyr = QgsVectorLayer(path, name, "ogr")
-            if not lyr.isValid():
-                self._tlog(f"   ⚠ {name}.shp illisible")
-                return None
-            if repair_geom:
-                fixed = self._fix_shp(path)
-                if isinstance(fixed, QgsVectorLayer) and fixed.isValid():
-                    return fixed
-            return lyr
+            return self._open_therion_shp(path, name, repair_geom)
 
         gpkg_map = {}
         lines_gpkg = areas_gpkg = None
@@ -1442,7 +1506,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
         walls_dest = None
         if os.path.isfile(shp_path + 'walls3d.shp'):
             import shutil
-            for ext in ['.shp', '.dbf', '.prj', '.shx']:
+            for ext in ['.shp', '.dbf', '.prj', '.shx', '.cpg', '.qix', '.sbn']:
                 src = shp_path + 'walls3d' + ext
                 if os.path.isfile(src):
                     shutil.copy2(src, outputs_path + 'walls3d' + ext)
@@ -1475,6 +1539,8 @@ class SpeleoToolsDialog(TopoAncienneMixin, QtWidgets.QDialog, FORM_CLASS):
             if not lyr.isValid():
                 self._tlog(f"   ⚠ Invalide : {path}")
                 return None
+            if path.lower().endswith(".shp"):        # GPKG est toujours en UTF-8
+                lyr.setProviderEncoding(self._therion_encoding(path)[0])
             if qml and os.path.isfile(qml):
                 lyr.loadNamedStyle(qml)
                 self._tlog(f"   🎨 Style {os.path.basename(qml)} → {name}")

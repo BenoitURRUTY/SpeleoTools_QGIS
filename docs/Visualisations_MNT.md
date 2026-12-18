@@ -1,10 +1,13 @@
+---
+title: Visualisations MNT
+nav_order: 4
+---
+
 # Visualisations MNT (prospection)
 
 Produit, à partir d'un MNT LiDAR, les images de relief qui font ressortir les indices
 karstiques : dépressions, entrées effondrées, ruptures de pente, micro-relief masqué
 par la végétation sur les photographies aériennes.
-
----
 
 ## Notice d'utilisation
 
@@ -48,8 +51,6 @@ Les rasters sont écrits dans le dossier choisi et chargés dans un groupe
 En pratique : commencer par le VAT ou le SVF pour repérer les candidats, confirmer
 avec l'ouverture négative et la pente, puis vérifier sur l'ombrage que ce n'est pas un
 artefact (talus de route, carrière, tas de bois).
-
----
 
 ## Méthode
 

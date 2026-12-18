@@ -105,7 +105,8 @@ provider = SpeleoToolsProvider()
 QgsApplication.processingRegistry().addProvider(provider)
 algs = sorted(a.id() for a in provider.algorithms())
 print("Algorithmes :", algs)
-assert len(algs) == 5, algs
+assert len(algs) == 8, algs
+assert "speleotools:prospectionnuage" in algs and "speleotools:coupecavite" in algs
 
 out = processing.run("speleotools:epaisseurroche",
                      {"DEM": dem, "CAVITE": cave, "DEDUP": True,
@@ -187,9 +188,14 @@ srs.ImportFromEPSG(2154)
 drv = ogr.GetDriverByName("ESRI Shapefile")
 
 
-def make_shp(name, geom_type, fields, rows):
-    ds = drv.CreateDataSource(os.path.join(shp_dir, name + ".shp"))
-    lyr = ds.CreateLayer(name, srs, geom_type)
+NOM_ACCENTUE = "Réseau de la Combe Élisée, puits n°3"
+
+
+def make_shp(name, geom_type, fields, rows, directory=None, encoding="UTF-8",
+             keep_cpg=True):
+    directory = directory or shp_dir
+    ds = drv.CreateDataSource(os.path.join(directory, name + ".shp"))
+    lyr = ds.CreateLayer(name, srs, geom_type, options=["ENCODING=" + encoding])
     for fname, ftype in fields:
         lyr.CreateField(ogr.FieldDefn(fname, ftype))
     for wkt, attrs in rows:
@@ -199,6 +205,9 @@ def make_shp(name, geom_type, fields, rows):
         feat.SetGeometry(ogr.CreateGeometryFromWkt(wkt))
         lyr.CreateFeature(feat)
     ds = None
+    cpg = os.path.join(directory, name + ".cpg")
+    if not keep_cpg and os.path.isfile(cpg):
+        os.remove(cpg)          # cas fréquent des exports Therion anciens
 
 
 # outline du scrap 1 : carré de 100 m
@@ -218,7 +227,7 @@ make_shp("lines2d", ogr.wkbLineString,
           ("LINESTRING(%f %f, %f %f)" % (ox + 30, oy + 30, ox + 60, oy + 30),
            {"_TYPE": "wall", "_CLIP": "on", "_SCRAP_ID": "scrap2"})])
 make_shp("points2d", ogr.wkbPoint25D, [("_NAME", ogr.OFTString)],
-         [("POINT Z(%f %f 987)" % (ox + 40, oy + 40), {"_NAME": "entrance"})])
+         [("POINT Z(%f %f 987)" % (ox + 40, oy + 40), {"_NAME": NOM_ACCENTUE})])
 make_shp("stations3d", ogr.wkbPoint25D, [("_NAME", ogr.OFTString)],
          [("POINT Z(%f %f 912.4)" % (ox + 45, oy + 45), {"_NAME": "1.0"})])
 make_shp("shots3d", ogr.wkbLineString25D, [("_SURVEY", ogr.OFTString)],
@@ -255,6 +264,114 @@ print("✔ altitudes ajoutées aux points (_ALT, _EASTING, _NORTHING)")
 
 assert "geopandas" not in sys.modules and "pandas" not in sys.modules
 print("✔ import réalisé sans geopandas ni pandas")
+
+# ── encodage : UTF-8 annoncé par un .cpg ──────────────────────────────
+assert str(pf["_NAME"]) == NOM_ACCENTUE, repr(pf["_NAME"])
+print("✔ accents conservés (shapefile UTF-8 avec .cpg)")
+
+# ── encodage : cp1252 sans .cpg (cas des vieux exports Windows) ───────
+# La fabrication se fait dans un processus GDAL séparé : dans le processus
+# QGIS, le recodage à l'écriture n'est pas fiable, et on veut un fichier
+# réellement encodé en Windows-1252.
+shp_dir_ansi = os.path.join(WORK, "therion_ansi")
+os.makedirs(shp_dir_ansi, exist_ok=True)
+script = """
+import os, sys
+from osgeo import ogr, osr
+d, nom = sys.argv[1], sys.argv[2]
+srs = osr.SpatialReference(); srs.ImportFromEPSG(2154)
+drv = ogr.GetDriverByName('ESRI Shapefile')
+ox, oy = %f, %f
+
+def shp(name, gtype, champs, lignes):
+    ds = drv.CreateDataSource(os.path.join(d, name + '.shp'))
+    lyr = ds.CreateLayer(name, srs, gtype, options=['ENCODING=ISO-8859-1'])
+    for c, t in champs:
+        lyr.CreateField(ogr.FieldDefn(c, t))
+    for wkt, attrs in lignes:
+        f = ogr.Feature(lyr.GetLayerDefn())
+        for k, v in attrs.items():
+            f.SetField(k, v)
+        f.SetGeometry(ogr.CreateGeometryFromWkt(wkt))
+        lyr.CreateFeature(f)
+    ds = None
+    cpg = os.path.join(d, name + '.cpg')
+    if os.path.isfile(cpg):
+        os.remove(cpg)
+
+shp('outline2d', ogr.wkbPolygon, [('_ID', ogr.OFTString)],
+    [('POLYGON((%%f %%f, %%f %%f, %%f %%f, %%f %%f, %%f %%f))'
+      %% (ox, oy, ox+100, oy, ox+100, oy+100, ox, oy+100, ox, oy), {'_ID': 'scrap1'})])
+shp('lines2d', ogr.wkbLineString,
+    [('_TYPE', ogr.OFTString), ('_CLIP', ogr.OFTString), ('_SCRAP_ID', ogr.OFTString)],
+    [('LINESTRING(%%f %%f, %%f %%f)' %% (ox+20, oy+50, ox+300, oy+50),
+      {'_TYPE': 'centerline', '_CLIP': 'on', '_SCRAP_ID': 'scrap1'})])
+shp('points2d', ogr.wkbPoint25D, [('_NAME', ogr.OFTString)],
+    [('POINT Z(%%f %%f 987)' %% (ox+40, oy+40), {'_NAME': nom})])
+""" % (ox, oy)
+import subprocess
+subprocess.run([sys.executable, "-c", script, shp_dir_ansi, NOM_ACCENTUE], check=True)
+
+dbf = open(os.path.join(shp_dir_ansi, "points2d.dbf"), "rb").read()
+try:
+    dbf.decode("utf-8")
+    raise AssertionError("le fichier de test devait être en Windows-1252")
+except UnicodeDecodeError:
+    pass
+assert not os.path.isfile(os.path.join(shp_dir_ansi, "points2d.cpg"))
+
+from SpeleoTools import speleo_encoding as senc
+enc, why = senc.detect_dbf_encoding(os.path.join(shp_dir_ansi, "points2d.shp"))
+assert enc == "cp1252", (enc, why)
+
+gpkg_ansi = os.path.join(WORK, "therion_gpkg_ansi")
+os.makedirs(gpkg_ansi, exist_ok=True)
+dlg.editTherionShpPath.setText(shp_dir_ansi)
+dlg.editTherionGpkgPath.setText(gpkg_ansi)
+assert dlg.comboTherionEncoding.currentIndex() == 0        # détection automatique
+dlg.run_therion_import()
+pts_ansi = QgsVectorLayer(os.path.join(gpkg_ansi, "points2dAlt.gpkg"), "p", "ogr")
+val = str(next(pts_ansi.getFeatures())["_NAME"])
+assert val == NOM_ACCENTUE, repr(val)
+print("✔ accents conservés (shapefile Windows-1252 sans .cpg)")
+
+# ── cas réel Therion : octets UTF-8 mais en-tête DBF déclarant ANSI ──
+shp_dir_th = os.path.join(WORK, "therion_ldid57")
+shutil.copytree(shp_dir, shp_dir_th)
+for f in os.listdir(shp_dir_th):
+    chemin = os.path.join(shp_dir_th, f)
+    if f.endswith(".cpg"):
+        os.remove(chemin)                    # Therion n'écrit pas de .cpg
+    elif f.endswith(".dbf"):
+        with open(chemin, "r+b") as fh:      # octet 29 = 0x57 (ANSI), mensonger
+            fh.seek(29)
+            fh.write(b"\x57")
+
+enc, why = senc.detect_dbf_encoding(os.path.join(shp_dir_th, "points2d.shp"))
+assert enc == "UTF-8" and "ignorée" in why, (enc, why)
+
+gpkg_th = os.path.join(WORK, "therion_gpkg_ldid57")
+os.makedirs(gpkg_th, exist_ok=True)
+dlg.editTherionShpPath.setText(shp_dir_th)
+dlg.editTherionGpkgPath.setText(gpkg_th)
+dlg.run_therion_import()
+pts_th = QgsVectorLayer(os.path.join(gpkg_th, "points2dAlt.gpkg"), "p", "ogr")
+val = str(next(pts_th.getFeatures())["_NAME"])
+assert val == NOM_ACCENTUE, repr(val)
+assert "Ã" not in val
+print("✔ accents conservés (UTF-8 avec en-tête DBF ANSI : cas Therion)")
+
+# ── encodage forcé volontairement faux : le texte doit changer ────────
+dlg.comboTherionEncoding.setCurrentIndex(1)                # UTF-8 imposé
+dlg.editTherionShpPath.setText(shp_dir_ansi)
+gpkg_faux = os.path.join(WORK, "therion_gpkg_faux")
+os.makedirs(gpkg_faux, exist_ok=True)
+dlg.editTherionGpkgPath.setText(gpkg_faux)
+dlg.run_therion_import()
+pts_faux = QgsVectorLayer(os.path.join(gpkg_faux, "points2dAlt.gpkg"), "p", "ogr")
+assert str(next(pts_faux.getFeatures())["_NAME"]) != NOM_ACCENTUE
+dlg.comboTherionEncoding.setCurrentIndex(0)
+print("✔ l'encodage choisi à la main est bien appliqué")
 
 # ══════════════════════════════════════════════════════════════════════
 #  5) Déchargement : signaux débranchés, fournisseur retiré

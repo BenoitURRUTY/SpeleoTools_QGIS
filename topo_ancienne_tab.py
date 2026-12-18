@@ -1205,7 +1205,7 @@ class TopoAncienneMixin:
 
         # CSV
         csv_path = os.path.join(out_dir, safe + "_ecarts_reference.csv")
-        with open(csv_path, "w", newline="", encoding="utf-8") as fh:
+        with open(csv_path, "w", newline="", encoding="utf-8-sig") as fh:
             w = csv.writer(fh, delimiter=";")
             w.writerow(["nom", "source_z", "dx_m", "dy_m", "dz_m", "d2d_m", "d3d_m"])
             for c in couples:
@@ -1340,7 +1340,7 @@ class TopoAncienneMixin:
 
         # --- CSV -------------------------------------------------------------
         csv_path = os.path.join(out_dir, safe + "_visees_3d.csv")
-        with open(csv_path, "w", newline="", encoding="utf-8") as fh:
+        with open(csv_path, "w", newline="", encoding="utf-8-sig") as fh:
             w = csv.writer(fh, delimiter=";")
             w.writerow(["branche", "de", "vers", "longueur_m", "azimut_deg", "pente_deg",
                         "z_de", "z_vers", "source_z_de", "source_z_vers"])

@@ -1,3 +1,8 @@
+---
+title: Profils topographiques
+nav_order: 3
+---
+
 # Profils topographiques
 
 Extrait le profil altimétrique de la **surface** depuis le MNT, pour l'utiliser comme
@@ -9,8 +14,6 @@ ligne de sol au-dessus d'une coupe de cavité. Deux modes :
   trait de coupe dessiné à la main).
 
 Dans les deux cas : X = distance le long du profil (m), Y = altitude du MNT (m).
-
----
 
 ## Notice d'utilisation
 
@@ -51,7 +54,9 @@ profil_dev[_sel]_<ligne>_<MNT>.csv / .gpkg / .png
 ligne_coupe_aXXdeg_<MNT>_ligne.gpkg      (option du mode projeté)
 ```
 
-- **CSV** : `X_distance_m`, `Y_altitude_m` (cellule vide quand l'altitude manque).
+- **CSV** : `X_distance_m`, `Y_altitude_m` (cellule vide quand l'altitude manque),
+  en UTF-8 avec marque d'ordre des octets, pour qu'Excel l'ouvre sans abîmer les
+  accents.
 - **GPKG sans SCR** : points dont la géométrie est (distance, altitude), donc
   directement superposables à un dessin de coupe dans un logiciel de mise en page.
   Attributs `X_dist_m`, `Y_alt_m`, `pt_index`.
@@ -60,8 +65,6 @@ ligne_coupe_aXXdeg_<MNT>_ligne.gpkg      (option du mode projeté)
 Le GeoPackage est volontairement sans système de coordonnées : ses X et Y ne sont pas
 des coordonnées géographiques. QGIS demandera un SCR à l'ouverture — répondre
 « aucun » ou ignorer.
-
----
 
 ## Méthode
 

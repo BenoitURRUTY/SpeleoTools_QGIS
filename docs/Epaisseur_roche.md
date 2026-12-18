@@ -1,3 +1,8 @@
+---
+title: Épaisseur de roche
+nav_order: 2
+---
+
 # Épaisseur de roche
 
 Calcule, pour chaque sommet d'une cavité, l'épaisseur de terrain qui la sépare de la
@@ -6,8 +11,6 @@ surface : `épaisseur = altitude du MNT − altitude de la cavité`.
 Sert à repérer les zones minces (jonction possible avec la surface, risque
 d'effondrement, sensibilité aux travaux ou aux pollutions de surface) et à produire
 des cartes d'épaisseur le long d'un réseau.
-
----
 
 ## Notice d'utilisation
 
@@ -56,8 +59,6 @@ MNT qui ne couvre pas la zone, ou entrée en falaise mal modélisée.
 - croiser avec les dolines : une doline au-dessus d'une épaisseur faible est un
   indice de prospection sérieux ;
 - exporter en CSV pour un profil d'épaisseur le long du réseau.
-
----
 
 ## Méthode
 

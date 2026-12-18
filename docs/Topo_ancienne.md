@@ -1,3 +1,8 @@
+---
+title: Topo ancienne
+nav_order: 6
+---
+
 # Topo ancienne — du plan et de la coupe à la polygonale 3D
 
 Reconstruit une polygonale tridimensionnelle à partir des seuls documents graphiques
@@ -10,8 +15,6 @@ origine.
 
 Le **calage des scans** a son propre guide, plus détaillé : [Calage.md](Calage.md).
 La présente fiche décrit l'enchaînement complet et la méthode de reconstruction.
-
----
 
 ## Notice d'utilisation
 
@@ -78,8 +81,6 @@ SpeleoTools_<nom>/
 
 Dans `stations_3d`, le champ `source_z` dit d'où vient chaque altitude, et la
 symbologie colore les stations en conséquence.
-
----
 
 ## Méthode
 

@@ -2,14 +2,14 @@
 name=SpeleoTools
 qgisMinimumVersion=3.10
 qgisMaximumVersion=3.99
-description=Outils spéléo pour QGIS : import Therion, épaisseur roche, profils, prospection MNT, numérisation de topographies anciennes.
-version=1.2
+description=Outils spéléo et karst pour QGIS : import Therion, épaisseur roche, profils, prospection sur MNT et sur nuage de points, coupes de cavité avec profil de terrain, topographies anciennes, coupes géologiques.
+version=1.6
 author=Benoit Urruty
 email=b.urruty77@gmail.com
 about=Plugin QGIS pour la spéléologie.
 icon=icon.png
 category=Vector
-tags=speleology,karst,cave,therion,dem,lidar,spéléologie,topographie
+tags=speleology,karst,cave,therion,dem,lidar,geology,cross section,spéléologie,topographie,coupe géologique
 homepage=https://github.com/BenoitURRUTY/SpeleoTools_QGIS
 repository=https://github.com/BenoitURRUTY/SpeleoTools_QGIS
 tracker=https://github.com/BenoitURRUTY/SpeleoTools_QGIS/issues
@@ -18,6 +18,18 @@ experimental=False
 deprecated=False
 hasProcessingProvider=yes
 changelog=
+    1.5 - Prospection karstique : cuvettes fermées typées (gouffre, doline,
+          effondrement, uvala), bassins d'alimentation effectif et topographique,
+          classement par profil de recherche ; comblement des dépressions interne,
+          sans SAGA ni GRASS
+    1.4 - Coupe géologique : série propagée sous les affleurements à partir d'une
+          colonne stratigraphique (courbes parallèles), chevauchements à déplacement
+          le long du plan, compartiments reconstruits séparément, charnières imposées,
+          projection des cavités et points 3D dans un couloir réglable, habillage de
+          la figure (échelle, orientations, étiquettes)
+    1.3 - Onglet « Coupe géologique » : tracé choisi d'un clic, contacts orientés
+          automatiquement (mesure structurale ou plan ajusté sur le MNT), plis en
+          arcs de Busk, failles avec rejet, carte vectorielle ou raster/WMS
     1.2 - Onglet « Topo ancienne » (plan + coupe → polygonale 3D), fournisseur
           Processing, import Therion sans geopandas, corrections (SCR de
           l'épaisseur de roche, signaux du projet, arrondi 10 cm)

@@ -1,3 +1,8 @@
+---
+title: Import Therion
+nav_order: 1
+---
+
 # Import des exports Therion
 
 Transforme les shapefiles exportés par Therion en GeoPackages propres, stylés et
@@ -6,8 +11,6 @@ organisés dans le panneau des couches de QGIS.
 Inspiré du script **pyThGIS** de Xavier Robert
 (DOI : 10.5281/zenodo.15078040), réécrit ici avec les seuls outils de QGIS : depuis la
 version 1.2, ni geopandas ni pandas ne sont nécessaires.
-
----
 
 ## Notice d'utilisation
 
@@ -33,6 +36,8 @@ Exporter la topographie en **Shapefile**, en 2D (plan) et en 3D (modèle), dans 
 3. **Styles** : les chemins vers les `.qml` fournis sont pré-remplis ; ils restent
    modifiables.
 4. Options :
+   - **Encodage des attributs** : « Détection automatique » convient dans presque
+     tous les cas ; forcer une valeur si les accents ressortent en « Ã© » ou en « ? » ;
    - **Réparer les géométries** : passe chaque couche par `native:fixgeometries` ;
    - **Calculer altitude** : ajoute `_ALT`, `_EASTING`, `_NORTHING` aux points et aux
      stations ;
@@ -61,8 +66,6 @@ Les couches sont chargées dans un groupe :
 ```
 
 L'ordre d'affichage est voulu : les points au-dessus, l'outline en fond.
-
----
 
 ## Méthode
 
@@ -111,7 +114,55 @@ Si l'intersection échoue — géométries irréparables, champs absents — le 
 dit et les entités brutes sont conservées : mieux vaut un dessin non rogné qu'un
 dessin perdu.
 
-### 3. Altitudes des points et des stations
+### 3. Encodage du texte
+
+**La cause du problème.** Therion écrit les attributs en UTF-8, mais laisse
+l'octet 29 de l'en-tête DBF — le *language driver ID* — à `0x57`, c'est-à-dire
+« ANSI ». Le fichier ment donc sur son contenu. QGIS, qui croit la déclaration, lit
+les octets UTF-8 comme du Windows-1252 : « é » (0xC3 0xA9) devient « Ã© ». Aucun
+réglage de QGIS ne corrige cela durablement, puisque le défaut est dans le fichier.
+Cela se voit sur les noms de stations, les étiquettes `_TEXT` et les commentaires.
+
+**La règle appliquée : le contenu prime sur la déclaration.** Un texte réellement
+encodé en Windows-1252 avec des accents n'est presque jamais une séquence UTF-8
+valide (`0xE9` doit y être suivi de deux octets de continuation), alors qu'un texte
+UTF-8 est toujours lisible — mal — comme du Windows-1252. Le test « ces octets
+sont-ils du UTF-8 valide ? » tranche donc dans le bon sens, et il permet d'écarter
+une déclaration fausse.
+
+`detect_dbf_encoding()` (`speleo_encoding.py`) procède ainsi :
+
+1. **les octets du `.dbf` sont-ils du UTF-8 valide, avec au moins un caractère non
+   ASCII ?** → UTF-8, quelles que soient les déclarations. C'est le cas Therion, et le
+   journal le signale : « encodage UTF-8 (octets valides en UTF-8 — déclaration
+   ignorée : en-tête DBF annonçait cp1252) » ;
+2. sinon, **le fichier `.cpg`** s'il existe, après normalisation des graphies
+   courantes (`utf8`, `65001`, `ANSI`, `1252`…). Un `.cpg` qui annonce de l'UTF-8 alors
+   que le contenu n'en est pas est écarté à son tour ;
+3. sinon, **l'octet 29 de l'en-tête** : `0x03` et `0x57` désignent Windows-1252,
+   d'autres valeurs les pages de code DOS ;
+4. sinon, **Windows-1252**, encodage des vieux exports Windows.
+
+Si le fichier ne contient aucun caractère non ASCII, la question ne se pose pas et la
+fonction répond UTF-8.
+
+L'encodage retenu est appliqué avec `setProviderEncoding()` avant toute lecture, et
+**écrit dans le journal avec sa justification**. La réparation des géométries reçoit
+la couche déjà ouverte, et non le chemin du fichier, pour que le texte déjà décodé
+soit conservé.
+
+Le choix manuel de l'onglet (UTF-8, Windows-1252, ISO-8859-1, système) court-circuite
+la détection : utile pour un export exotique, ou pour vérifier une hypothèse.
+
+En sortie, la question disparaît : le GeoPackage est **toujours en UTF-8**, par
+définition du format. Les fichiers annexes du shapefile `walls3d`, copié tel quel,
+incluent désormais le `.cpg` s'il existe.
+
+Trois cas sont vérifiés par les tests (`tests/run_qgis_plugin_tests.py`) : shapefile
+UTF-8 avec `.cpg`, shapefile Windows-1252 sans `.cpg`, et shapefile UTF-8 dont
+l'en-tête déclare ANSI — la configuration exacte des exports Therion.
+
+### 4. Altitudes des points et des stations
 
 `_therion_add_alt_fields()` recopie la couche en mémoire et ajoute trois champs
 calculés depuis la **géométrie**, pas depuis un MNT :
@@ -123,14 +174,14 @@ calculés depuis la **géométrie**, pas depuis un MNT :
 
 Ces champs servent à étiqueter les stations et à les exploiter en tableur.
 
-### 4. Conversion et copie
+### 5. Conversion et copie
 
 Chaque couche est écrite en GeoPackage (`QgsVectorFileWriter`, encodage UTF-8, un
 fichier par couche pour rester lisible). `walls3d.shp` est **copié tel quel** avec ses
 fichiers annexes : ce maillage 3D (multipatch) ne se convertit pas proprement en
 GeoPackage.
 
-### 5. Chargement et styles
+### 6. Chargement et styles
 
 Les couches sont ajoutées au projet, éventuellement dans un groupe, et reçoivent leur
 style QML (`loadNamedStyle`). Comme QGIS insère chaque nouvelle couche **en haut** du
@@ -143,5 +194,7 @@ aires, lignes, points.
 - `outline2d.shp` et `lines2d.shp` sont obligatoires ; leur absence arrête l'import ;
 - la découpe suppose la présence de `_SCRAP_ID` et `_ID` ; sans eux, les lignes sont
   seulement intersectées avec l'ensemble des outlines, sans filtre par scrap ;
+- la détection raisonne sur l'ensemble du `.dbf` : un fichier qui mélangerait deux
+  encodages, ce qui n'arrive qu'après bricolage, serait lu comme du Windows-1252 ;
 - l'import ne recalcule rien : il met en forme. La géométrie reste celle que Therion
   a calculée, avec ses bouclages déjà compensés.

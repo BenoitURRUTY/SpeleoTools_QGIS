@@ -1,9 +1,12 @@
+---
+title: Détection de dolines
+nav_order: 5
+---
+
 # Détection de dolines
 
 Repère automatiquement les **dépressions fermées** d'un MNT et les restitue sous forme
 de polygones et de points, avec leur profondeur.
-
----
 
 ## Notice d'utilisation
 
@@ -46,8 +49,6 @@ utile : c'est l'écart le plus grand entre le terrain et la surface de comblemen
   elle fusionne des dolines voisines en un seul objet.
 - **Nombre minimal de pixels** : filtre principal contre le bruit ; sur un MNT à 1 m,
   5 pixels valent 5 m² de fond de cuvette.
-
----
 
 ## Méthode
 

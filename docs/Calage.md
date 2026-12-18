@@ -1,3 +1,8 @@
+---
+title: Calage des scans
+nav_order: 7
+---
+
 # Caler un plan et une coupe anciens — guide détaillé
 
 Ce document complète l'onglet **📜 Topo ancienne** de SpeleoTools
@@ -5,8 +10,6 @@ Ce document complète l'onglet **📜 Topo ancienne** de SpeleoTools
 [Topo_ancienne.md](Topo_ancienne.md)). Il décrit ce que
 fait chaque méthode de calage, ce qu'elle exige du document, la précision qu'on peut
 en attendre et comment la contrôler.
-
----
 
 ## 1. Ce qu'est un calage dans SpeleoTools
 
@@ -33,8 +36,6 @@ côté, qui référence le scan et porte la géotransformation. Recaler = rééc
 
 Le journal affiche après chaque calage l'échelle obtenue (m/pixel) et la rotation.
 Ces valeurs sont conservées dans les métadonnées de la reconstruction.
-
----
 
 ## 2. Calage du plan
 
@@ -160,8 +161,6 @@ La date du levé est demandée dans la section **Cavité** : elle est conservée
 métadonnées et écrite dans le fichier Therion, ce qui permet à un relecteur de
 retrouver la déclinaison utilisée.
 
----
-
 ## 3. Calage de la coupe
 
 ### 3.1 Le repère de la coupe
@@ -225,8 +224,6 @@ souvent « coupe développée » ou « projection selon N…° ».
 Si la coupe est dessinée vue de l'autre côté, cocher **Inverser le sens** : le journal
 le signale (coefficient d'ajustement négatif).
 
----
-
 ## 4. Contrôler un calage
 
 ### 4.1 Vérifier l'échelle annoncée par le journal
@@ -258,8 +255,6 @@ réduit.
   entre les deux. Le journal en affiche la moyenne et le maximum ;
 - compiler le `.th` produit dans Therion et regarder les bouclages avec le reste du
   réseau : c'est le contrôle le plus sévère.
-
----
 
 ## 5. Limites à garder en tête
 

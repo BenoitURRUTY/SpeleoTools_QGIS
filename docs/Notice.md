@@ -1,3 +1,8 @@
+---
+title: Notice
+nav_order: 0
+---
+
 # SpeleoTools — notice d'utilisation
 
 Notice complète du plugin, outil par outil. Chaque fiche comporte deux parties :
@@ -14,11 +19,11 @@ défaut, algorithmes appelés — pour qu'aucun résultat ne sorte d'une boîte 
 | Profils topographiques (projeté, développé) | [Profils.md](Profils.md) |
 | Visualisations MNT (prospection) | [Visualisations_MNT.md](Visualisations_MNT.md) |
 | Détection de dolines | [Dolines.md](Dolines.md) |
+| Prospection karstique | [Prospection.md](Prospection.md) |
+| Coupe géologique | [Coupe_geologique.md](Coupe_geologique.md) |
 | Topo ancienne (plan + coupe → 3D) | [Topo_ancienne.md](Topo_ancienne.md) |
 | — calage des scans (guide détaillé) | [Calage.md](Calage.md) |
 | Boîte à outils Processing | [Processing.md](Processing.md) |
-
----
 
 ## 1. Installation et compléments
 
@@ -58,6 +63,13 @@ géométrie, un champ d'attribut (`elev`, `z`, `alt`, `altitude`, `depth`, `_ALT
 point, sans interpolation bilinéaire. Un NoData ou un NaN renvoie « pas de valeur » et
 n'est jamais confondu avec un zéro.
 
+**Encodage du texte.** Les shapefiles Therion sont lus avec l'encodage détecté ou
+choisi (voir [Import_Therion.md](Import_Therion.md)) ; tout ce que le plugin écrit
+est en UTF-8, sauf les fichiers CSV, écrits avec une marque d'ordre des octets pour
+qu'Excel affiche correctement les accents. Le `.th` produit par l'onglet Topo
+ancienne déclare `encoding utf-8` et n'a volontairement pas de marque d'ordre des
+octets, que Therion refuserait.
+
 **Journal.** Chaque onglet a sa fenêtre noire de journal : paramètres retenus, nombre
 d'entités traitées, avertissements, chemins des fichiers écrits. C'est la première
 chose à lire quand un résultat surprend. Les messages plus techniques vont dans
@@ -80,10 +92,15 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | --- | --- |
 | `speleo_tools.py` | fenêtre à onglets, enchaînement des traitements, profils, import Therion |
 | `speleo_utils.py` | calculs sans interface : épaisseur, échantillonnage, visualisations MNT, dolines |
+| `karst_core.py` | calculs de la prospection karstique (sans QGIS, donc testables seuls) |
+| `karst_prospection.py` | prospection karstique : lecture du MNT, écriture des couches |
+| `coupe_geol_core.py` | calculs de la coupe géologique (sans QGIS, donc testables seuls) |
+| `coupe_geol_tab.py` | onglet coupe géologique : tracé, contacts, seconde fenêtre |
 | `topo_ancienne_core.py` | calculs de la topo ancienne (sans QGIS, donc testables seuls) |
 | `topo_ancienne_tab.py` | onglet topo ancienne : clics, couches, sorties |
 | `speleo_provider.py` | algorithmes de la boîte à outils Processing |
 | `speleo_compat.py` | compatibilité QGIS 3 / QGIS 4 pour les types de champs |
+| `speleo_encoding.py` | détection de l'encodage des attributs d'un shapefile |
 | `tests/` | `pytest` hors QGIS + deux scripts de bout en bout dans QGIS |
 
 Les tests servent aussi de documentation exécutable : ils montrent, sur des données

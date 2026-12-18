@@ -1,10 +1,13 @@
+---
+title: Boîte à outils Processing
+nav_order: 8
+---
+
 # Boîte à outils Processing
 
 Les traitements du plugin sont aussi publiés comme algorithmes QGIS, dans le groupe
 **SpeleoTools** de la boîte à outils. Même code, même résultat que les onglets, mais
 utilisable autrement.
-
----
 
 ## Notice d'utilisation
 
@@ -58,8 +61,6 @@ En ligne de commande :
 qgis_process run speleotools:visualisationsmnt \
     --DEM=mnt.tif --VISUS=0,7 --DOSSIER=/data/visus
 ```
-
----
 
 ## Méthode
 

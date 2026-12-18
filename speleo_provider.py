@@ -17,6 +17,9 @@ from qgis.core import (
     QgsProcessingParameterVectorLayer, QgsProcessingParameterFeatureSource,
     QgsProcessingParameterFeatureSink, QgsProcessingParameterNumber,
     QgsProcessingParameterBoolean, QgsProcessingParameterEnum,
+    QgsProcessingParameterFile, QgsProcessingParameterField,
+    QgsProcessingParameterString, QgsProcessingParameterExtent,
+    QgsProcessingParameterPointCloudLayer, QgsProcessingParameterRasterDestination,
     QgsProcessingParameterFolderDestination, QgsProcessingParameterFileDestination,
     QgsProcessing, QgsFields, QgsFeature, QgsGeometry, QgsPoint, QgsPointXY,
     QgsWkbTypes, QgsCoordinateReferenceSystem,
@@ -506,6 +509,516 @@ class DrapageAlgorithm(QgsProcessingAlgorithm):
         return {self.OUTPUT: dest}
 
 
+
+# ═══════════════════════════════════════════════════════════════════════
+#   6) Prospection karstique
+# ═══════════════════════════════════════════════════════════════════════
+
+class ProspectionKarstAlgorithm(QgsProcessingAlgorithm):
+    DEM = "DEM"
+    PROFIL = "PROFIL"
+    PROFONDEUR = "PROFONDEUR"
+    SURFACE_MIN = "SURFACE_MIN"
+    SURFACE_MAX = "SURFACE_MAX"
+    BASSINS = "BASSINS"
+    SEUIL_BV = "SEUIL_BV"
+    CANDIDATS = "CANDIDATS"
+    EMPRISES = "EMPRISES"
+    BASSINS_OUT = "BASSINS_OUT"
+
+    def name(self):
+        return "prospectionkarst"
+
+    def displayName(self):
+        return "Prospection karstique (candidats)"
+
+    def group(self):
+        return "MNT"
+
+    def groupId(self):
+        return "mnt"
+
+    def shortHelpString(self):
+        return (
+            "Repère les cuvettes fermées d'un MNT, les mesure, les type "
+            "(gouffre, doline, effondrement, uvala), calcule leur bassin "
+            "d'alimentation et les classe par une note de prospection.\n\n"
+            "La note vient d'un <b>profil de recherche</b> — un fichier JSON "
+            "qui dit ce qu'on cherche. Sans fichier, un profil « karst de "
+            "montagne » à poids posés à la main est utilisé.\n\n"
+            "Deux bassins sont calculés : l'<b>effectif</b>, où chaque cuvette "
+            "amont prélève sa part, et le <b>topographique</b>, qui compte "
+            "tout l'amont. Ce sont des bassins de surface : en karst, "
+            "l'alimentation réelle franchit les crêtes, et seul un traçage "
+            "tranche.\n\n"
+            "Aucun comblement SAGA ou GRASS n'est nécessaire : le calcul est "
+            "interne (priority-flood).\n\n"
+            "<b>La sortie est un classement, pas un verdict.</b> Les notes se "
+            "comparent entre elles et n'ont pas été calibrées sur des entrées "
+            "connues."
+        )
+
+    def createInstance(self):
+        return ProspectionKarstAlgorithm()
+
+    def initAlgorithm(self, config=None):
+        self.addParameter(QgsProcessingParameterRasterLayer(self.DEM, "MNT"))
+        self.addParameter(QgsProcessingParameterFile(
+            self.PROFIL, "Profil de recherche (JSON)", optional=True,
+            extension="json"))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.PROFONDEUR, "Profondeur minimale (m)",
+            QgsProcessingParameterNumber.Double, defaultValue=1.0))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.SURFACE_MIN, "Surface minimale (m²)",
+            QgsProcessingParameterNumber.Double, defaultValue=20.0))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.SURFACE_MAX, "Surface maximale (m²)",
+            QgsProcessingParameterNumber.Double, defaultValue=200000.0))
+        self.addParameter(QgsProcessingParameterBoolean(
+            self.BASSINS, "Calculer les bassins d'alimentation",
+            defaultValue=True))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.SEUIL_BV, "Bassin minimal pour parler de perte (m²)",
+            QgsProcessingParameterNumber.Double, defaultValue=2000.0))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.CANDIDATS, "Candidats", QgsProcessing.TypeVectorPoint))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.EMPRISES, "Emprises des cuvettes", QgsProcessing.TypeVectorPolygon))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.BASSINS_OUT, "Bassins d'alimentation",
+            QgsProcessing.TypeVectorPolygon, optional=True))
+
+    def processAlgorithm(self, parameters, context, feedback):
+        from . import karst_core as kc
+        from . import karst_prospection as kp
+
+        dem = self.parameterAsRasterLayer(parameters, self.DEM, context)
+        if dem is None or not dem.isValid():
+            raise QgsProcessingException("MNT invalide.")
+
+        chemin_profil = self.parameterAsFile(parameters, self.PROFIL, context)
+        if chemin_profil:
+            profil = kc.lire_profil(chemin_profil)
+            feedback.pushInfo("Profil : %s (version %s)"
+                              % (profil.get("nom"), profil.get("version")))
+        else:
+            profil = kc.profil_defaut()
+            feedback.pushInfo("Profil par défaut : %s" % profil.get("nom"))
+
+        reglages = profil.setdefault("detection", {})
+        reglages["profondeur_min_m"] = self.parameterAsDouble(
+            parameters, self.PROFONDEUR, context)
+        reglages["surface_min_m2"] = self.parameterAsDouble(
+            parameters, self.SURFACE_MIN, context)
+        surface_max = self.parameterAsDouble(parameters, self.SURFACE_MAX, context)
+        reglages["surface_max_m2"] = surface_max if surface_max > 0 else None
+        bassins = self.parameterAsBool(parameters, self.BASSINS, context)
+        seuil_bv = self.parameterAsDouble(parameters, self.SEUIL_BV, context)
+
+        resultat = kp.prospecter(
+            dem, profil=profil, bassins=bassins, seuil_bv_m2=seuil_bv,
+            journal=feedback.pushInfo,
+            progression=lambda p: feedback.setProgress(int(100 * p)),
+            annule=feedback.isCanceled)
+        if resultat is None:
+            raise QgsProcessingException("Traitement annulé.")
+
+        champs = kp.champs()
+        crs = dem.crs()
+        points, id_points = self.parameterAsSink(
+            parameters, self.CANDIDATS, context, champs,
+            QgsWkbTypes.Point, crs)
+        emprises, id_emprises = self.parameterAsSink(
+            parameters, self.EMPRISES, context, champs,
+            QgsWkbTypes.Polygon, crs)
+        bassins_sink, id_bassins = self.parameterAsSink(
+            parameters, self.BASSINS_OUT, context, kp.champs_bassin(),
+            QgsWkbTypes.Polygon, crs)
+
+        gt = resultat["gt"]
+        for mesure in resultat["mesures"]:
+            points.addFeature(kp.entite_point(mesure, profil, gt, champs))
+            geom = resultat["geometries"].get(mesure["etiquette"])
+            if geom is not None:
+                emprises.addFeature(
+                    kp.entite_emprise(mesure, profil, geom, champs))
+            geom_bv = resultat["geometries_bassins"].get(mesure["etiquette"])
+            if geom_bv is not None and bassins_sink is not None:
+                f = QgsFeature(kp.champs_bassin())
+                f.setGeometry(geom_bv)
+                f.setAttributes([int(mesure["etiquette"]), mesure.get("type", ""),
+                                 round(float(mesure.get("bassin_effectif_m2") or 0.0), 1),
+                                 round(float(mesure.get("note") or 0.0), 4)])
+                bassins_sink.addFeature(f)
+
+        if resultat["mesures"]:
+            meilleurs = resultat["mesures"][:5]
+            feedback.pushInfo("Cinq premiers candidats :")
+            for m in meilleurs:
+                feedback.pushInfo(
+                    "  note %.2f — %s de %.1f m de profondeur, %.0f m² — %s"
+                    % (m["note"], m["type"], m["profondeur_max_m"],
+                       m["surface_m2"], m.get("raisons", "")))
+        feedback.pushInfo(
+            "Rappel : ces notes classent les candidats entre eux. Elles ne "
+            "disent pas une probabilité, et rien n'a encore été calibré sur "
+            "des entrées connues.")
+
+        return {self.CANDIDATS: id_points, self.EMPRISES: id_emprises,
+                self.BASSINS_OUT: id_bassins}
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#   7) Coupe de cavité
+# ═══════════════════════════════════════════════════════════════════════
+
+class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
+    VISEES = "VISEES"
+    STATIONS = "STATIONS"
+    MNT = "MNT"
+    MODE = "MODE"
+    TRACE = "TRACE"
+    LARGEUR = "LARGEUR"
+    DEPART = "DEPART"
+    RAYON = "RAYON"
+    CHAMP_DE = "CHAMP_DE"
+    CHAMP_VERS = "CHAMP_VERS"
+    GALERIES = "GALERIES"
+    TERRAIN = "TERRAIN"
+    LIAISONS = "LIAISONS"
+    STATIONS_OUT = "STATIONS_OUT"
+
+    def name(self):
+        return "coupecavite"
+
+    def displayName(self):
+        return "Coupe de cavité (développée ou projetée)"
+
+    def group(self):
+        return "Coupes"
+
+    def groupId(self):
+        return "coupes"
+
+    def shortHelpString(self):
+        return (
+            "Dessine la coupe d'une cavité à partir d'une couche de visées "
+            "<b>3D</b>, et porte au-dessus le <b>profil du terrain</b> pris "
+            "dans le MNT — ce que Therion ne sait pas faire, son manuel "
+            "réservant le modèle de terrain à la vue 3D.\n\n"
+            "<b>Développée</b> : l'abscisse cumule les longueurs horizontales "
+            "des visées, comme l'extended elevation de Therion. La station de "
+            "départ suit la même règle que lui — station imposée, puis "
+            "entrée, puis cul-de-sac, et à égalité la plus haute. Le terrain "
+            "est rendu en <b>bande</b> : minimum, médiane et maximum du MNT "
+            "dans le rayon choisi autour de chaque station. Une bande fine "
+            "veut dire que l'épaisseur se lit ; une bande large, que la "
+            "galerie passe sous un versant et qu'il ne faut rien lire au "
+            "mètre près.\n\n"
+            "<b>Projetée</b> : l'abscisse court le long d'une trace dessinée "
+            "dans QGIS, qui peut être <b>brisée</b> — Therion n'offre qu'un "
+            "plan unique. Les visées hors du couloir sont coupées, pas "
+            "étirées.\n\n"
+            "⚠ Les couches galeries, terrain et liaisons sont dans le repère "
+            "de la coupe (x = abscisse, y = altitude) et sortent <b>sans "
+            "système de coordonnées</b> : elles ne se superposent pas à une "
+            "carte. Seule la couche des stations est en coordonnées réelles ; "
+            "c'est elle qui porte l'épaisseur de roche, et elle est "
+            "cartographiable."
+        )
+
+    def createInstance(self):
+        return CoupeCaviteAlgorithm()
+
+    def initAlgorithm(self, config=None):
+        self.addParameter(QgsProcessingParameterFeatureSource(
+            self.VISEES, "Visées (lignes 3D)", [QgsProcessing.TypeVectorLine]))
+        self.addParameter(QgsProcessingParameterField(
+            self.CHAMP_DE, "Champ station de départ", parentLayerParameterName=self.VISEES,
+            optional=True))
+        self.addParameter(QgsProcessingParameterField(
+            self.CHAMP_VERS, "Champ station d'arrivée", parentLayerParameterName=self.VISEES,
+            optional=True))
+        self.addParameter(QgsProcessingParameterFeatureSource(
+            self.STATIONS, "Stations (pour les drapeaux : entrée, perte…)",
+            [QgsProcessing.TypeVectorPoint], optional=True))
+        self.addParameter(QgsProcessingParameterRasterLayer(
+            self.MNT, "MNT (profil du terrain)", optional=True))
+        self.addParameter(QgsProcessingParameterEnum(
+            self.MODE, "Mode", options=["Développée", "Projetée"],
+            defaultValue=0))
+        self.addParameter(QgsProcessingParameterFeatureSource(
+            self.TRACE, "Trace de la coupe projetée",
+            [QgsProcessing.TypeVectorLine], optional=True))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.LARGEUR, "Demi-largeur du couloir de projection (m, 0 = tout)",
+            QgsProcessingParameterNumber.Double, defaultValue=0.0))
+        self.addParameter(QgsProcessingParameterString(
+            self.DEPART, "Station de départ (développée)", optional=True))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.RAYON, "Rayon d'échantillonnage du terrain (m)",
+            QgsProcessingParameterNumber.Double, defaultValue=15.0))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.GALERIES, "Galeries (repère de la coupe)",
+            QgsProcessing.TypeVectorLine))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.TERRAIN, "Terrain (repère de la coupe)",
+            QgsProcessing.TypeVectorLine))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.LIAISONS, "Liaisons entre exemplaires d'une station",
+            QgsProcessing.TypeVectorLine, optional=True))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.STATIONS_OUT, "Stations (coordonnées réelles)",
+            QgsProcessing.TypeVectorPoint))
+
+    def processAlgorithm(self, parameters, context, feedback):
+        from . import coupe_speleo_qgis as csq
+
+        source = self.parameterAsSource(parameters, self.VISEES, context)
+        if source is None:
+            raise QgsProcessingException("Couche de visées invalide.")
+        champ_de = self.parameterAsString(parameters, self.CHAMP_DE, context)
+        champ_vers = self.parameterAsString(parameters, self.CHAMP_VERS, context)
+        reseau, infos = csq.lire_visees(
+            source, champ_de or None, champ_vers or None,
+            journal=feedback.pushInfo)
+
+        stations_src = self.parameterAsSource(parameters, self.STATIONS, context)
+        if stations_src is not None:
+            csq.marquer_depuis_stations(reseau, stations_src,
+                                        journal=feedback.pushInfo)
+
+        mnt = self.parameterAsRasterLayer(parameters, self.MNT, context)
+        altitude = None
+        if mnt is not None and mnt.isValid():
+            if mnt.crs() != source.sourceCrs():
+                feedback.pushWarning(
+                    "Le MNT (%s) et les visées (%s) ne sont pas dans le même "
+                    "système : les altitudes seront prises au mauvais endroit."
+                    % (mnt.crs().authid(), source.sourceCrs().authid()))
+            altitude, _taille = csq.echantillonneur(mnt)
+
+        mode = self.parameterAsEnum(parameters, self.MODE, context)
+        rayon = self.parameterAsDouble(parameters, self.RAYON, context)
+        largeur = self.parameterAsDouble(parameters, self.LARGEUR, context)
+
+        if mode == 0:
+            depart = self.parameterAsString(parameters, self.DEPART, context)
+            resultat = csq.developpee(reseau, altitude=altitude,
+                                      depart=depart or None, rayon=rayon,
+                                      journal=feedback.pushInfo)
+        else:
+            trace_src = self.parameterAsSource(parameters, self.TRACE, context)
+            if trace_src is None:
+                raise QgsProcessingException(
+                    "Mode projeté : il faut une trace de coupe.")
+            trace = []
+            for entite in trace_src.getFeatures():
+                geom = entite.geometry()
+                if geom is None or geom.isEmpty():
+                    continue
+                trace = [(p.x(), p.y()) for p in geom.vertices()]
+                break
+            resultat = csq.projetee(reseau, trace, altitude=altitude,
+                                    demi_largeur=largeur or None,
+                                    journal=feedback.pushInfo)
+
+        vide = QgsCoordinateReferenceSystem()
+        galeries, id_g = self.parameterAsSink(
+            parameters, self.GALERIES, context, csq.champs_galerie(),
+            QgsWkbTypes.LineString, vide)
+        terrain, id_t = self.parameterAsSink(
+            parameters, self.TERRAIN, context, csq.champs_terrain(),
+            QgsWkbTypes.LineString, vide)
+        liaisons, id_l = self.parameterAsSink(
+            parameters, self.LIAISONS, context, csq.champs_liaison(),
+            QgsWkbTypes.LineString, vide)
+        stations, id_s = self.parameterAsSink(
+            parameters, self.STATIONS_OUT, context, csq.champs_station(),
+            QgsWkbTypes.Point, source.sourceCrs())
+
+        for f in resultat["galeries"]:
+            galeries.addFeature(f)
+        for f in resultat["terrain"]:
+            terrain.addFeature(f)
+        if liaisons is not None:
+            for f in resultat["liaisons"]:
+                liaisons.addFeature(f)
+        for f in resultat["stations"]:
+            stations.addFeature(f)
+
+        feedback.pushInfo(
+            "Les couches de coupe sont en mètres d'abscisse et d'altitude, "
+            "sans système de coordonnées : ne les superposez pas à une carte.")
+        return {self.GALERIES: id_g, self.TERRAIN: id_t, self.LIAISONS: id_l,
+                self.STATIONS_OUT: id_s}
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#   8) Prospection sur nuage de points
+# ═══════════════════════════════════════════════════════════════════════
+
+class ProspectionNuageAlgorithm(QgsProcessingAlgorithm):
+    NUAGE = "NUAGE"
+    EMPRISE = "EMPRISE"
+    BLOC = "BLOC"
+    FACTEUR = "FACTEUR"
+    SURFACE_MIN = "SURFACE_MIN"
+    PROFONDEUR = "PROFONDEUR"
+    MARGE = "MARGE"
+    LIMITE = "LIMITE"
+    TROUS = "TROUS"
+    MINIMA = "MINIMA"
+    SURPLOMBS = "SURPLOMBS"
+    MNT_SORTIE = "MNT_SORTIE"
+    RESOLUTION = "RESOLUTION"
+
+    def name(self):
+        return "prospectionnuage"
+
+    def displayName(self):
+        return "Prospection karstique sur nuage de points"
+
+    def group(self):
+        return "MNT"
+
+    def groupId(self):
+        return "mnt"
+
+    def shortHelpString(self):
+        return (
+            "Cherche les ouvertures directement dans le <b>nuage de points</b>, "
+            "sans passer par une grille à 1 m qui jette l'essentiel.\n\n"
+            "Un puits ne renvoie pas d'écho de sol : son ouverture est un "
+            "<b>trou</b> dans le semis, que la triangulation enjambe par de "
+            "grands triangles. Chaque trou ressort avec sa surface, sa "
+            "circularité, le dénivelé de sa lèvre et les échos tombés dedans "
+            "— ce qui sépare un vide réel d'une simple non-mesure.\n\n"
+            "Sortent aussi les <b>minima</b> du semis, c'est-à-dire les "
+            "cuvettes plus petites que n'importe quelle maille, et les "
+            "<b>échos sous la surface du sol</b>, seule trace d'un porche "
+            "dans un nuage aéroporté.\n\n"
+            "La classification fait le ménage sans BD Topo : un toit, un plan "
+            "d'eau, un tablier de pont ou un pylône expliquent un trou. Les "
+            "<b>points virtuels</b> de l'IGN, qui sont fabriqués, sont écartés "
+            "— y compris quand leur classe ment, car leur écho, leur "
+            "intensité et leur temps GPS sont tous à zéro.\n\n"
+            "⚠ Sur le LiDAR HD classé, les points sous le terrain sont "
+            "<b>supprimés à la production</b> (« les artéfacts sont retirés »). "
+            "La trace d'un puits y est donc l'absence de points, pas un écho "
+            "au fond : attendez-vous à des trous sans écho.\n\n"
+            "⚠ La méthode suppose un semis régulier. Sur un semis irrégulier, "
+            "les amas du hasard fabriquent des trous d'un à trois mètres "
+            "carrés qu'aucun critère géométrique ne distingue d'une ouverture."
+        )
+
+    def createInstance(self):
+        return ProspectionNuageAlgorithm()
+
+    def initAlgorithm(self, config=None):
+        self.addParameter(QgsProcessingParameterPointCloudLayer(
+            self.NUAGE, "Nuage de points (COPC, EPT, VPC, LAZ)"))
+        self.addParameter(QgsProcessingParameterExtent(
+            self.EMPRISE, "Emprise à traiter", optional=True))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.BLOC, "Côté des blocs de traitement (m)",
+            QgsProcessingParameterNumber.Double, defaultValue=250.0))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.FACTEUR, "Taille d'un vide, en multiples de l'espacement",
+            QgsProcessingParameterNumber.Double, defaultValue=1.5))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.SURFACE_MIN, "Surface minimale d'un trou (m²)",
+            QgsProcessingParameterNumber.Double, defaultValue=0.5))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.PROFONDEUR, "Profondeur d'écho pour parler de vide (m)",
+            QgsProcessingParameterNumber.Double, defaultValue=1.0))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.MARGE, "Creux minimal d'un minimum local (m)",
+            QgsProcessingParameterNumber.Double, defaultValue=0.15))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.LIMITE, "Points lus au maximum par bloc",
+            QgsProcessingParameterNumber.Integer, defaultValue=3000000))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.RESOLUTION, "Résolution du MNT fin (m, 0 = déduite)",
+            QgsProcessingParameterNumber.Double, defaultValue=0.0))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.TROUS, "Trous du semis", QgsProcessing.TypeVectorPolygon))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.MINIMA, "Minima sous la maille", QgsProcessing.TypeVectorPoint,
+            optional=True))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.SURPLOMBS, "Échos sous le sol", QgsProcessing.TypeVectorPoint,
+            optional=True))
+        self.addParameter(QgsProcessingParameterRasterDestination(
+            self.MNT_SORTIE, "MNT fin (facultatif)", optional=True,
+            createByDefault=False))
+
+    def processAlgorithm(self, parameters, context, feedback):
+        from . import karst_nuage_qgis as knq
+
+        couche = self.parameterAsPointCloudLayer(parameters, self.NUAGE, context)
+        if couche is None or not couche.isValid():
+            raise QgsProcessingException("Nuage de points invalide.")
+        emprise = self.parameterAsExtent(parameters, self.EMPRISE, context,
+                                         couche.crs())
+        resultat = knq.prospecter_nuage(
+            couche,
+            emprise=emprise if not emprise.isEmpty() else None,
+            cote_bloc=self.parameterAsDouble(parameters, self.BLOC, context),
+            facteur_vide=self.parameterAsDouble(parameters, self.FACTEUR, context),
+            surface_min=self.parameterAsDouble(parameters, self.SURFACE_MIN, context),
+            profondeur_min=self.parameterAsDouble(parameters, self.PROFONDEUR, context),
+            marge_minima=self.parameterAsDouble(parameters, self.MARGE, context),
+            limite_points=self.parameterAsInt(parameters, self.LIMITE, context),
+            journal=feedback.pushInfo,
+            progression=lambda p: feedback.setProgress(int(100 * p)),
+            annule=feedback.isCanceled)
+        if resultat is None:
+            raise QgsProcessingException("Traitement annulé.")
+
+        crs = couche.crs()
+        trous, id_trous = self.parameterAsSink(
+            parameters, self.TROUS, context, knq.champs_trou(),
+            QgsWkbTypes.Polygon, crs)
+        minima, id_minima = self.parameterAsSink(
+            parameters, self.MINIMA, context, knq.champs_minimum(),
+            QgsWkbTypes.Point, crs)
+        surplombs, id_surplombs = self.parameterAsSink(
+            parameters, self.SURPLOMBS, context, knq.champs_surplomb(),
+            QgsWkbTypes.Point, crs)
+        for f in resultat["trous"]:
+            trous.addFeature(f)
+        if minima is not None:
+            for f in resultat["minima"]:
+                minima.addFeature(f)
+        if surplombs is not None:
+            for f in resultat["surplombs"]:
+                surplombs.addFeature(f)
+
+        sortie = {self.TROUS: id_trous, self.MINIMA: id_minima,
+                  self.SURPLOMBS: id_surplombs}
+        chemin_mnt = self.parameterAsOutputLayer(parameters, self.MNT_SORTIE,
+                                                 context)
+        if chemin_mnt:
+            resolution = self.parameterAsDouble(parameters, self.RESOLUTION,
+                                                context)
+            knq.ecrire_mnt(
+                couche, chemin_mnt,
+                emprise=emprise if not emprise.isEmpty() else None,
+                taille_pixel=resolution or None,
+                limite_points=self.parameterAsInt(parameters, self.LIMITE,
+                                                  context),
+                journal=feedback.pushInfo)
+            sortie[self.MNT_SORTIE] = chemin_mnt
+
+        feedback.pushInfo(
+            "Rappel : ce sont des candidats géométriques. Un trou sans écho "
+            "peut être une ouverture comme une absence de mesure, et rien "
+            "n'est calibré sur des entrées connues.")
+        return sortie
+
+
 # ═══════════════════════════════════════════════════════════════════════
 #   Fournisseur
 # ═══════════════════════════════════════════════════════════════════════
@@ -514,7 +1027,9 @@ class SpeleoToolsProvider(QgsProcessingProvider):
 
     def loadAlgorithms(self):
         for alg in (EpaisseurRocheAlgorithm(), VisualisationsMNTAlgorithm(),
-                    DolinesAlgorithm(), ProfilDeveloppeAlgorithm(), DrapageAlgorithm()):
+                    DolinesAlgorithm(), ProspectionKarstAlgorithm(),
+                    ProspectionNuageAlgorithm(), CoupeCaviteAlgorithm(),
+                    ProfilDeveloppeAlgorithm(), DrapageAlgorithm()):
             self.addAlgorithm(alg)
 
     def id(self):

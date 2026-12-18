@@ -1,0 +1,14 @@
+# Configuration du site GitHub Pages (dossier docs/)
+title: SpeleoTools
+description: >-
+  Plugin QGIS pour la spéléologie : import Therion, épaisseur de roche,
+  profils, prospection sur MNT, numérisation de topographies anciennes.
+theme: jekyll-theme-cayman
+lang: fr
+show_downloads: true
+
+# jekyll-relative-links (actif par défaut sur GitHub Pages) réécrit les liens
+# entre fichiers .md vers les pages générées : les fiches restent lisibles
+# aussi bien sur le site que dans le dépôt.
+exclude:
+  - Notice.md      # sommaire du dépôt, remplacé par index.md sur le site
