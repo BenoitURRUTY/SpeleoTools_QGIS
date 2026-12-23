@@ -29,8 +29,8 @@ from . import therion_options as opt
 from .coupe_speleo_core import nom_exporte
 from .speleo_compat import TYPE_DOUBLE, TYPE_INT, TYPE_STRING, field as _field
 
-NIVEAUX = (("Débutant", opt.ESSENTIEL), ("Confirmé", opt.COURANT),
-           ("Expert", opt.AVANCE))
+NIVEAUX = (("Essentielles", opt.ESSENTIEL), ("Courantes", opt.COURANT),
+           ("Toutes", opt.AVANCE))
 
 BOUTON = ("QPushButton { background-color:#2196F3; color:white; padding:6px; "
           "border-radius:4px; font-weight:bold; } "
@@ -423,7 +423,7 @@ class NouveauProjet(QtWidgets.QDialog):
         decimales = 6 if crs.isGeographic() else 2
         self.x.setText("%.*f" % (decimales, p.x()))
         self.y.setText("%.*f" % (decimales, p.y()))
-        mnt = self.onglet.get_layer_by_combo(self.onglet.comboDEM2)
+        mnt = self.onglet.get_layer_by_combo(self.onglet.comboDEM)
         if mnt is not None:
             z = sample_raster_at_point(mnt, p, crs)
             if z is not None:
@@ -601,7 +601,8 @@ class TherionMixin:
         self._th_bloque = False
 
         page = QtWidgets.QWidget()
-        page.setObjectName("tabTherion")
+        page.setObjectName("pageTherion")
+        self.pageTherion = page
         v = QtWidgets.QVBoxLayout(page)
 
         ligne = QtWidgets.QHBoxLayout()
@@ -612,12 +613,12 @@ class TherionMixin:
         ligne.addWidget(self.btnThNouveau)
         ligne.addWidget(self.btnThOuvrir)
         ligne.addStretch(1)
-        ligne.addWidget(QtWidgets.QLabel("Niveau :"))
+        ligne.addWidget(QtWidgets.QLabel("Options :"))
         self.comboThNiveau = QtWidgets.QComboBox()
         self.comboThNiveau.addItems([n for n, _v in NIVEAUX])
         self.comboThNiveau.setToolTip(
-            "Débutant : l'essentiel. Confirmé : tous les outils et les options "
-            "courantes. Expert : le texte du fichier et toutes les options.")
+            "Essentielles : pour commencer. Courantes : aussi la page Données. "
+            "Toutes : aussi le texte du fichier.")
         self.comboThNiveau.setCurrentIndex(
             min(2, max(0, int(reglage("niveau", 0) or 0))))
         ligne.addWidget(self.comboThNiveau)
@@ -672,10 +673,7 @@ class TherionMixin:
         coupe.setStretchFactor(0, 3)
         coupe.setStretchFactor(1, 2)
 
-        if self.width() < 760:
-            self.resize(760, max(self.height(), 780))
-        rang = self.tabWidget.insertTab(0, page, "Therion")
-        self.tabWidget.setCurrentIndex(rang)
+        self.tabWidget.addTab(page, "Therion")
 
         self.btnThNouveau.clicked.connect(self._th_nouveau)
         self.btnThOuvrir.clicked.connect(self._th_choisir)
@@ -854,8 +852,10 @@ class TherionMixin:
         """Ajoute une ligne au panneau de résultat."""
         item = QtWidgets.QTreeWidgetItem(self.treeThResultat, [texte, ou])
         item.setToolTip(0, texte)
-        couleur = {"erreur": "#C62828", "alerte": "#E65100",
-                   "ok": "#2E7D32"}.get(genre)
+        sombre = self.palette().window().color().lightness() < 128
+        couleur = {"erreur": ("#C62828", "#FF8A80"),
+                   "alerte": ("#B84300", "#FFB74D"),
+                   "ok": ("#2E7D32", "#81C784")}.get(genre, ("", ""))[sombre]
         if couleur:
             item.setForeground(0, QtGui.QBrush(QtGui.QColor(couleur)))
         if donnee is not None:
@@ -1913,7 +1913,7 @@ class TherionMixin:
         if ids.get("coupe_lines2d"):
             params["COUPE_LIGNES"] = ids["coupe_lines2d"]
             params["COUPE_POINTS"] = ids.get("coupe_points2d")
-        mnt = self.get_layer_by_combo(self.comboDEM2)
+        mnt = self.get_layer_by_combo(self.comboDEM)
         if mnt is not None:
             params["MNT"] = mnt.id()
         projet = QgsProject.instance()

@@ -35,7 +35,7 @@ calcule.*
   **cavités 3D** (polylignes, par exemple une centerline Therion exportée) et une
   couche de **points 3D** (entrées, sommets, forages, stations).
 
-### Marche à suivre (onglet ⛰ Coupe géologique)
+### Marche à suivre (En développement → Coupe géologique)
 
 **Coupe.** Donner un nom — il sert aux couches, au groupe QGIS et aux fichiers —
 et un dossier de sortie.
@@ -180,7 +180,7 @@ directement. La faille en cours est en surbrillance, et sa source passe à
 
 Dans un groupe `Coupe géologique — <nom>`, des couches en **repère coupe**
 (X = distance le long du tracé, Y = altitude), sans système de coordonnées, comme
-les profils de l'onglet Profils :
+les coupes de cavité :
 
 | Couche | Contenu |
 | --- | --- |
@@ -249,9 +249,8 @@ calques d'Inkscape : `cadre`, `topographie`, `formations`, `contacts`, `failles`
 recevoir votre dessin.
 
 Le SVG se reprend dans Inkscape ou Illustrator pour l'habillage final ; le GPKG se
-met en page dans QGIS, où il se superpose au profil topographique de l'onglet
-Profils et à une coupe de cavité produite par l'onglet Topo ancienne, puisque les
-trois partagent le même repère.
+met en page dans QGIS, où il se superpose à une coupe de cavité produite par l'onglet Topo
+ancienne, puisque les deux partagent le même repère.
 
 ## Méthode
 

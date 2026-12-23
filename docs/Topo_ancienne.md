@@ -65,6 +65,11 @@ fichier Therion, puis **Calculer la polygonale 3D**.
 Choisir une couche de stations d'un levé fiable et **Comparer** : écarts par station,
 statistiques, couche de vecteurs d'écart.
 
+### Réorienter le dessin
+
+Le bouton **Réorienter un dessin…**, en bas de la fenêtre, tourne ou retourne un plan ou
+une coupe avec toutes ses couches. Voir [Réorienter un dessin](Reorienter.md).
+
 ### Ce qui sort
 
 ```

@@ -27,7 +27,8 @@ if tc.trouver_therion() is None:
 else:
     dlg = st.SpeleoToolsDialog(None, iface=get_iface())
     dlg.show()
-    assert dlg.tabWidget.tabText(0) == "Therion"
+    dlg.ouvrir_page("pageTherion")
+    assert dlg.pageTherion.isVisible()
 
     # ── nouveau projet depuis un .th au survey accentué ─────────────
     releve = os.path.join(WORK, "releve.th")
@@ -64,7 +65,7 @@ else:
         pomper()
         visibles.append(sum(dlg.tabThPages.isTabVisible(k) for k in range(4)))
     assert visibles == [2, 3, 4], visibles
-    print("✔ niveaux débutant, confirmé, expert : 2, 3 puis 4 pages")
+    print("✔ options essentielles, courantes, toutes : 2, 3 puis 4 pages")
 
     # ── modification par les tableaux, texte synchronisé ────────────
     c = dlg._th_config

@@ -5,7 +5,7 @@ nav_order: 14
 
 # Caler un plan et une coupe anciens — guide détaillé
 
-Ce document complète l'onglet **📜 Topo ancienne** de SpeleoTools
+Ce document complète l'outil **Topo ancienne** (famille Base) de SpeleoTools
 (notice générale : [Notice.md](Notice.md), fiche de l'onglet :
 [Topo_ancienne.md](Topo_ancienne.md)). Il décrit ce que
 fait chaque méthode de calage, ce qu'elle exige du document, la précision qu'on peut
@@ -214,7 +214,7 @@ abscisse X et son altitude Z.
   coupe. C'est le cas le plus fréquent sur les topos de réseaux sinueux.
 - **Projetée** : la coupe est la projection sur un plan vertical d'azimut donné. On
   saisit α avec la convention de Therion (`-projection [elevation α]`, l'axe horizontal
-  de la coupe étant orienté à α + 90°), la même que l'onglet Profils.
+  de la coupe étant orienté à α + 90°).
 
 Pour distinguer les deux : une coupe projetée superpose les galeries parallèles à
 l'axe de vue et « écrase » les boucles ; une coupe développée les déroule et fait

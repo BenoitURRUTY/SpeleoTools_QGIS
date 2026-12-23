@@ -2,37 +2,30 @@
 """
 SpeleoTools Plugin for QGIS 3
 Auteur : Urruty Benoit
-Description : Interface à onglets pour outils spéléo (épaisseur, MNT, profils,
-              dolines, import Therion, numérisation de topographies anciennes).
+Description : Interface à onglets pour outils spéléo (épaisseur, MNT, import
+              Therion, numérisation de topographies anciennes).
 """
-import csv
-import math
 import tempfile
 import os
 import processing
-from qgis.PyQt import QtWidgets, uic, QtCore
+from qgis.PyQt import QtWidgets, uic
 from qgis.PyQt.QtCore import Qt
 from qgis.core import (
-    QgsProject, QgsRasterLayer, QgsVectorLayer, QgsPoint, QgsPointXY,
-    QgsFeature, QgsFields, QgsField, QgsWkbTypes, QgsGeometry,
-    QgsFeatureSink, QgsDistanceArea, QgsCoordinateTransformContext,
+    QgsProject, QgsRasterLayer, QgsVectorLayer, QgsFeature, QgsWkbTypes,
     QgsFeatureRequest, QgsMessageLog, Qgis, QgsVectorFileWriter,
-    QgsCoordinateTransform, QgsApplication, QgsCoordinateReferenceSystem,
+    QgsApplication, QgsCoordinateReferenceSystem,
     QgsExpression, QgsProcessingContext
 )
-from .speleo_compat import TYPE_INT, TYPE_DOUBLE, TYPE_STRING, field as _field, nom_crs
+from .speleo_compat import TYPE_DOUBLE, TYPE_STRING, field as _field
 from . import speleo_encoding as senc
 from .coupe_speleo_core import nom_abime
 
-import numpy as np
-import heapq
-
 from .speleo_utils import *
-from .install_dependencies import requires
 from .topo_ancienne_tab import TopoAncienneMixin, PointCollectorTool
 from .coupe_geol_tab import CoupeGeologiqueMixin
 from .therion_tab import TherionMixin
 from .speleo_provider import SpeleoToolsProvider
+from .interface import InterfaceMixin, meilleur_mnt, peut_etre_mnt
 
 # Que faire d'une géométrie invalide pendant un traitement
 _GEOM_SANS_CONTROLE = QgsFeatureRequest.GeometryNoCheck
@@ -42,7 +35,7 @@ _GEOM_ECARTER = QgsFeatureRequest.GeometrySkipInvalid
 FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), 'speleo_dialog.ui'))
 
 class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
-                        QtWidgets.QDialog, FORM_CLASS):
+                        InterfaceMixin, QtWidgets.QDialog, FORM_CLASS):
     def __init__(self, parent=None, iface=None):
         super(SpeleoToolsDialog, self).__init__(parent)
         self.iface = iface
@@ -61,18 +54,6 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         # Onglet 2
         self.btnBrowse.clicked.connect(self.browse_output)
         self.btnRunThickness.clicked.connect(self.run_thickness)
-        # Onglet 3 — Profils
-        self.btnBrowseThconfig.clicked.connect(self._browse_thconfig)
-        self.btnReadThconfig.clicked.connect(self._read_alpha_from_thconfig)
-        self.radioAngleThconfig.toggled.connect(self._toggle_alpha_source)
-        self.radioAngleManual.toggled.connect(self._toggle_alpha_source)
-        self.checkBoxMaxGap.toggled.connect(self.doubleSpinBoxMaxGap.setEnabled)
-        self.btnBrowseProfileOutput.clicked.connect(
-            lambda: self._browse_dir(self.editProfileOutputDir))
-        self.btnRunProjected.clicked.connect(self.run_projected_profile)
-        self.btnGenerateProfile.clicked.connect(self.run_developed_profile)
-        # Ajouter emprise aux combos vecteur
-        combos_vector_profile = [self.comboProjEmprise]
         # Onglet 4
         self.btnRunProspect.clicked.connect(self.run_mnt_analysis)
         self.btnBrowseOutput.clicked.connect(self.selectOutputDir)
@@ -88,9 +69,6 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         self.btnStyleWalls3D.clicked.connect(lambda: self._browse_qml(self.editStyleWalls3D))
         self.btnRunTherion.clicked.connect(self.run_therion_import)
         self.chkGroupLayers.toggled.connect(self.editGroupName.setEnabled)
-        # Onglet 4 (dolines)
-        self.btnBrowseDolines.clicked.connect(self.selectOutputDirDoline)
-        self.btnRunDolines.clicked.connect(self.main_find_dolines)
         # Onglet 6 — Topo ancienne
         self._ta_init()
         # Onglet 7 — Coupe géologique
@@ -112,16 +90,20 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         # Message d’état initial
         self.textLog.setPlainText("SpeleoTools prêt à l'emploi.\n")
 
+        # Navigation et présentation, une fois tous les outils construits
+        self._ui_init()
+        self.populate_layers()
+
     # ======================================================================
     # --- MÉTHODES GÉNÉRALES ---
 
     def populate_layers(self, *args):
         """Met à jour les listes de couches disponibles dans QGIS.
         Stocke l'ID de la couche comme userData pour éviter les collisions de noms."""
-        combos_raster = [self.comboDEM, self.comboDEM2, self.comboProspectDEM, self.comboDolinesDEM,
-                         self.comboTaPlanLayer, self.comboTaCoupeLayer, self.comboCgDEM,
+        combos_mnt = [self.comboDEM, self.comboProspectDEM, self.comboCgDEM]
+        combos_raster = [self.comboTaPlanLayer, self.comboTaCoupeLayer,
                          self.comboCgRaster]
-        combos_vector = [self.comboCave, self.comboProfileLayer, self.comboProjEmprise]
+        combos_vector = [self.comboCave]
         combos_lines  = [self.comboTaPlanLine, self.comboTaCoupeLine]   # lignes + choix par défaut
         combos_points = [self.comboTaRefLayer]                          # points seulement
         combos_lignes_opt = [self.comboCgFailles, self.comboCgCavites]  # lignes, « aucune »
@@ -132,7 +114,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         def current_id(combo):
             return combo.currentData(Qt.UserRole)
 
-        all_combos = (combos_raster + combos_vector + combos_lines + combos_points
+        all_combos = (combos_mnt + combos_raster + combos_vector + combos_lines + combos_points
                       + combos_lignes_opt + combos_points_opt + combos_polygones)
         prev_ids = {c: current_id(c) for c in all_combos}
 
@@ -144,7 +126,12 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         for combo in combos_points + combos_lignes_opt + combos_points_opt:
             combo.addItem("— aucune —", "")
 
-        for layer in QgsProject.instance().mapLayers().values():
+        couches = sorted(QgsProject.instance().mapLayers().values(),
+                         key=lambda c: c.name().lower())
+        for layer in couches:
+            if peut_etre_mnt(layer):
+                for combo in combos_mnt:
+                    combo.addItem(layer.name(), layer.id())
             if isinstance(layer, QgsRasterLayer):
                 for combo in combos_raster:
                     combo.addItem(layer.name(), layer.id())
@@ -164,9 +151,24 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
                     for combo in combos_polygones:
                         combo.addItem(layer.name(), layer.id())
 
-        # Restaurer les sélections précédentes
+        for combos, manque in (
+                (combos_mnt, "— ajoutez un MNT à la carte —"),
+                (combos_vector, "— ajoutez une couche à la carte —")):
+            for combo in combos:
+                if not combo.count():
+                    combo.addItem(manque, "")
+
+        # Restaurer les sélections précédentes. Tant que rien n'a été choisi,
+        # proposer le raster qui ressemble à un MNT, et la polygonale 3D.
+        devine = {}
+        if not getattr(self, "_mnt_choisi", False):
+            mnt = meilleur_mnt(couches)
+            devine = {c: mnt.id() for c in combos_mnt} if mnt else {}
+        if not prev_ids.get(self.comboCave):
+            devine.update({self.comboCave: c.id() for c in couches
+                           if c.name().startswith("Cheminements 3D")})
         for combo in all_combos:
-            prev = prev_ids.get(combo)
+            prev = devine.get(combo) or prev_ids.get(combo)
             if prev:
                 idx = combo.findData(prev, Qt.UserRole)
                 if idx >= 0:
@@ -211,6 +213,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
                 self.iface.mapCanvas().unsetMapTool(tool)
         except Exception:
             pass
+        self._ui_retenir_fenetre()
         super(SpeleoToolsDialog, self).closeEvent(event)
 
     def get_layer_by_name(self, name):
@@ -264,14 +267,6 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         if d:
             self.editOutputDir.setText(d)
 
-    def selectOutputDirProfile(self):
-        """Dossier de sortie pour l'onglet Profils."""
-        d = QtWidgets.QFileDialog.getExistingDirectory(
-            self, "Choisir le dossier de sortie profil",
-            self.editProfileOutputDir.text().strip() or os.path.expanduser("~"))
-        if d:
-            self.editProfileOutputDir.setText(d)
-
     def _safe_name(self, name):
         """Génère un nom de fichier sûr : ASCII, alphanum + tirets, sans underscores multiples."""
         import unicodedata, re as _re
@@ -310,503 +305,15 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
             self.progressThickness.setValue(100)
 
             if out:
-                QtWidgets.QMessageBox.information(self, "Succès", f"Épaisseur calculée et sauvegardée dans :\n{out}")
+                self.annoncer(f"Épaisseur calculée et enregistrée dans {out}")
             else:
-                QtWidgets.QMessageBox.information(self, "Succès", "Épaisseur calculée (couche ajoutée au projet).")
+                self.annoncer("Épaisseur calculée : la couche est sur la carte.")
         except Exception as e:
             self.log(f"Erreur run_thickness : {e}")
             QtWidgets.QMessageBox.critical(self, "Erreur", f"Une erreur est survenue :\n{e}")
         finally:
             self.progressThickness.setValue(0)
             
-    # ======================================================================
-    # --- ONGLET 3 : PROFILS & 3D ---
-    # ======================================================================
-    # --- ONGLET 3 : PROFILS ---
-
-    def _plog(self, msg):
-        self.textLogProfile.append(msg)
-        QtWidgets.QApplication.processEvents()
-
-    def _toggle_alpha_source(self):
-        """Active/désactive les widgets selon la source de l'angle alpha."""
-        from_file = self.radioAngleThconfig.isChecked()
-        self.editThconfigPath.setEnabled(from_file)
-        self.btnBrowseThconfig.setEnabled(from_file)
-        self.btnReadThconfig.setEnabled(from_file)
-        self.spinAlpha.setEnabled(not from_file)
-
-    def _browse_thconfig(self):
-        f, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Choisir un fichier .thconfig",
-            os.path.expanduser("~"),
-            "Configuration Therion (*.thconfig thconfig thconfig.*);;Tous (*)")
-        if f:
-            self.editThconfigPath.setText(f)
-
-    def _read_alpha_from_thconfig(self):
-        """Lit la direction de visée des coupes projetées du thconfig."""
-        from . import therion_core as tc
-        path = self.editThconfigPath.text().strip()
-        if not path or not os.path.isfile(path):
-            QtWidgets.QMessageBox.warning(self, "Fichier introuvable",
-                "Sélectionnez d'abord un fichier .thconfig valide.")
-            return
-        try:
-            exports = tc.Thconfig.lire(path).exports()
-        except Exception as e:
-            QtWidgets.QMessageBox.critical(self, "Erreur lecture", str(e))
-            return
-        angles = []
-        for e in sorted(exports, key=lambda e: not e.actif):
-            a = tc.angle_projection(e.projection)
-            if a is not None and a not in angles:
-                angles.append(a)
-        if not angles:
-            QtWidgets.QMessageBox.warning(self, "Angle introuvable",
-                "Aucun export en projection « elevation » dans ce fichier.")
-            return
-        self.spinAlpha.setValue(angles[0])
-        self._plog("α = %g° lu depuis %s" % (angles[0], os.path.basename(path)))
-        if len(angles) > 1:
-            self._plog("   Autres directions dans ce fichier : %s."
-                       % ", ".join("%g°" % a for a in angles[1:]))
-        # Basculer sur saisie manuelle pour montrer la valeur lue
-        self.radioAngleManual.setChecked(True)
-
-    def _profile_output_dir(self):
-        """Retourne le dossier de sortie des profils (crée si besoin)."""
-        d = self.editProfileOutputDir.text().strip() or tempfile.gettempdir()
-        os.makedirs(d, exist_ok=True)
-        return d
-
-    def _reproject_to_dem_crs(self, vector_layer, dem_layer):
-        """Reprojette une couche vecteur dans le CRS du MNT si nécessaire.
-        Retourne la couche reprojetée (en mémoire) ou la couche originale."""
-        from qgis.core import QgsCoordinateReferenceSystem
-        dem_crs  = dem_layer.crs()
-        vec_crs  = vector_layer.crs()
-        if vec_crs == dem_crs:
-            return vector_layer
-        self._plog(
-            f"   Reprojection {vector_layer.name()} : "
-            f"{nom_crs(vec_crs)} → {nom_crs(dem_crs)}")
-        try:
-            res = processing.run("native:reprojectlayer", {
-                'INPUT':      vector_layer,
-                'TARGET_CRS': dem_crs,
-                'OUTPUT':     'TEMPORARY_OUTPUT'
-            })
-            out = res.get('OUTPUT')
-            if out and (isinstance(out, QgsVectorLayer) and out.isValid()):
-                return out
-        except Exception as e:
-            self._plog(f"   ⚠ Reprojection impossible : {e} — couche originale utilisée")
-        return vector_layer
-
-    def _export_profile_csv_png(self, distances, elevations, name, out_dir,
-                                  offset_x=0.0, offset_y=0.0):
-        """Exporte le profil en :
-          - CSV  (X_distance_m, Y_altitude_m)
-          - GPKG (points sans CRS — coordonnées X=distance, Y=altitude)
-          - PNG  (si matplotlib disponible)
-        Retourne (csv_path, gpkg_path, png_path_or_None).
-        """
-        import math, csv as _csv
-
-        xs = [d + offset_x for d in distances]
-        ys = [e + offset_y if (e is not None and not math.isnan(e)) else float('nan')
-              for e in elevations]
-
-        # ── CSV ──────────────────────────────────────────────────────
-        csv_path = os.path.join(out_dir, name + ".csv")
-        # utf-8-sig : la marque d'ordre des octets évite les accents cassés
-        # quand le CSV est ouvert dans Excel
-        with open(csv_path, 'w', newline='', encoding='utf-8-sig') as csvfile:
-            w = _csv.writer(csvfile)
-            w.writerow(["X_distance_m", "Y_altitude_m"])
-            for x, y in zip(xs, ys):
-                w.writerow([round(x, 3),
-                             "" if (isinstance(y, float) and math.isnan(y))
-                             else round(y, 3)])
-        self._plog("CSV : " + csv_path)
-
-        # ── GPKG sans CRS (coordonnées profil X/Y) ───────────────────
-        gpkg_path = None
-        try:
-            from qgis.core import (QgsVectorLayer, QgsFeature, QgsGeometry,
-                                   QgsPointXY, QgsField, QgsFields,
-                                   QgsCoordinateReferenceSystem,
-                                   QgsVectorFileWriter, QgsProject,
-                                   QgsWkbTypes)
-
-            # CRS vide (non géographique) pour un profil X/Y
-            no_crs = QgsCoordinateReferenceSystem()
-
-            fields = QgsFields()
-            fields.append(_field("X_dist_m",  TYPE_DOUBLE))
-            fields.append(_field("Y_alt_m",   TYPE_DOUBLE))
-            fields.append(_field("pt_index",  TYPE_INT))
-
-            mem_layer = QgsVectorLayer(
-                "Point?crs=", name + "_profil", "memory")
-            mem_layer.setCrs(no_crs)
-            pr = mem_layer.dataProvider()
-            pr.addAttributes(fields)
-            mem_layer.updateFields()
-
-            feats = []
-            for idx, (x, y) in enumerate(zip(xs, ys)):
-                if isinstance(y, float) and math.isnan(y):
-                    continue
-                f = QgsFeature()
-                f.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(x, y)))
-                f.setAttributes([round(x, 3), round(y, 3), idx])
-                feats.append(f)
-            pr.addFeatures(feats)
-
-            gpkg_path = os.path.join(out_dir, name + ".gpkg")
-            opts = QgsVectorFileWriter.SaveVectorOptions()
-            opts.driverName    = "GPKG"
-            opts.fileEncoding  = "UTF-8"
-            opts.layerName     = name
-            # Pas de CRS cible → coordonnées profil brutes
-            err = QgsVectorFileWriter.writeAsVectorFormatV3(
-                mem_layer, gpkg_path,
-                QgsProject.instance().transformContext(), opts)
-            if err[0] == QgsVectorFileWriter.NoError:
-                self._plog("GPKG (sans CRS) : " + gpkg_path)
-            else:
-                self._plog("⚠ GPKG : erreur " + str(err))
-                gpkg_path = None
-        except Exception as e:
-            self._plog("⚠ GPKG non créé : " + str(e))
-
-        # ── PNG (optionnel) ───────────────────────────────────────────
-        png_path = None
-        try:
-            import matplotlib.pyplot as plt
-            px2 = [x for x, y in zip(xs, ys)
-                   if not (isinstance(y, float) and math.isnan(y))]
-            py2 = [y for y in ys
-                   if not (isinstance(y, float) and math.isnan(y))]
-            if px2:
-                fig, ax = plt.subplots(figsize=(14, 5))
-                ax.plot(px2, py2, '-b', linewidth=1.2)
-                ax.fill_between(px2, py2, min(py2), alpha=0.12, color='steelblue')
-                ax.set_title(name, fontsize=12)
-                ax.set_xlabel("Distance (m)")
-                ax.set_ylabel("Altitude (m)")
-                ax.grid(True, linestyle='--', alpha=0.4)
-                fig.tight_layout()
-                png_path = os.path.join(out_dir, name + ".png")
-                fig.savefig(png_path, dpi=200, bbox_inches='tight')
-                plt.close(fig)
-                self._plog("PNG : " + png_path)
-        except ImportError:
-            self._plog("[INFO] matplotlib absent — PNG ignoré.")
-
-        return csv_path, gpkg_path, png_path
-
-    # ── Cas 1 : Profil projeté ────────────────────────────────────────
-    def run_projected_profile(self):
-        import math
-        dem_layer     = self.get_layer_by_combo(self.comboDEM2)
-        emprise_layer = self.get_layer_by_combo(self.comboProjEmprise)
-        if not dem_layer or not dem_layer.isValid():
-            QtWidgets.QMessageBox.warning(self, "Erreur", "Sélectionnez un MNT valide.")
-            return
-        if not emprise_layer or not emprise_layer.isValid():
-            QtWidgets.QMessageBox.warning(self, "Erreur",
-                "Sélectionnez une couche d'emprise valide.")
-            return
-
-        alpha        = float(self.spinAlpha.value())
-        margin_pct   = float(self.spinProfileMargin.value()) / 100.0
-        offset_x     = float(self.spinProjOffsetX.value())
-        offset_y     = float(self.spinProjOffsetY.value())
-        save_line    = self.chkSaveCutLine.isChecked()
-        out_dir      = self._profile_output_dir()
-
-        self.textLogProfile.clear()
-        self._plog("Profil projete alpha=" + str(alpha) + "° — " + emprise_layer.name())
-
-        try:
-            from qgis.core import (QgsRectangle, QgsPointXY, QgsVectorLayer,
-                                   QgsFeature, QgsGeometry, QgsFields, QgsField,
-                                   QgsVectorFileWriter, QgsProject,
-                                   QgsCoordinateReferenceSystem)
-
-            # Reprojeter l'emprise dans le CRS du MNT
-            emprise_repr = self._reproject_to_dem_crs(emprise_layer, dem_layer)
-            dem_crs      = dem_layer.crs()
-
-            # Emprise + marge
-            bbox   = emprise_repr.extent()
-            margin = max(bbox.width(), bbox.height()) * margin_pct
-            bbox_exp = QgsRectangle(
-                bbox.xMinimum() - margin, bbox.yMinimum() - margin,
-                bbox.xMaximum() + margin, bbox.yMaximum() + margin)
-
-            # Barycentre réel des géométries (union puis centroïde)
-            from qgis.core import QgsGeometry
-            all_geoms = [f.geometry() for f in emprise_repr.getFeatures()
-                         if f.geometry() and not f.geometry().isEmpty()]
-            if all_geoms:
-                union_geom = all_geoms[0]
-                for g in all_geoms[1:]:
-                    union_geom = union_geom.combine(g)
-                centroid  = union_geom.centroid().asPoint()
-                cx, cy    = centroid.x(), centroid.y()
-                self._plog("Barycentre geometries : (" +
-                           str(round(cx,1)) + ", " + str(round(cy,1)) + ")")
-            else:
-                # Fallback : centre de la bounding box
-                cx = (bbox_exp.xMinimum() + bbox_exp.xMaximum()) / 2.0
-                cy = (bbox_exp.yMinimum() + bbox_exp.yMaximum()) / 2.0
-                self._plog("Fallback centre bbox : (" +
-                           str(round(cx,1)) + ", " + str(round(cy,1)) + ")")
-
-            half_diag = math.hypot(bbox_exp.width(), bbox_exp.height()) / 2.0
-
-            # Ligne de coupe à α+90°
-            cut_az  = (alpha + 90.0) % 360.0
-            rad     = math.radians(cut_az)
-            dx, dy  = math.sin(rad), math.cos(rad)
-            x0, y0  = cx - dx * half_diag, cy - dy * half_diag
-            x1, y1  = cx + dx * half_diag, cy + dy * half_diag
-            self._plog("Coupe az=" + str(round(cut_az,1)) +
-                       "° : (" + str(round(x0,1)) + "," + str(round(y0,1)) +
-                       ") -> (" + str(round(x1,1)) + "," + str(round(y1,1)) + ")")
-
-            # ── Sauvegarder la ligne de coupe en GPKG (optionnel) ────
-            line_gpkg_path = None
-            if save_line:
-                try:
-                    fields = QgsFields()
-                    fields.append(_field("alpha_deg",   TYPE_DOUBLE))
-                    fields.append(_field("cut_az_deg",  TYPE_DOUBLE))
-                    fields.append(_field("longueur_m",  TYPE_DOUBLE))
-
-                    mem_line = QgsVectorLayer(
-                        "LineString?crs=" + dem_crs.authid(),
-                        "ligne_coupe", "memory")
-                    mem_line.setCrs(dem_crs)
-                    pr = mem_line.dataProvider()
-                    pr.addAttributes(fields)
-                    mem_line.updateFields()
-
-                    feat = QgsFeature()
-                    feat.setGeometry(QgsGeometry.fromPolylineXY(
-                        [QgsPointXY(x0, y0), QgsPointXY(x1, y1)]))
-                    feat.setAttributes([
-                        round(alpha, 3),
-                        round(cut_az, 3),
-                        round(math.hypot(x1-x0, y1-y0), 3)
-                    ])
-                    pr.addFeatures([feat])
-
-                    name_base   = ("ligne_coupe_a" + str(int(alpha)) + "deg_" +
-                                   self._safe_name(dem_layer.name()))
-                    line_gpkg_path = os.path.join(out_dir, name_base + "_ligne.gpkg")
-                    opts = QgsVectorFileWriter.SaveVectorOptions()
-                    opts.driverName   = "GPKG"
-                    opts.fileEncoding = "UTF-8"
-                    opts.layerName    = "ligne_coupe"
-                    err = QgsVectorFileWriter.writeAsVectorFormatV3(
-                        mem_line, line_gpkg_path,
-                        QgsProject.instance().transformContext(), opts)
-                    if err[0] == QgsVectorFileWriter.NoError:
-                        # Charger dans QGIS
-                        lyr = QgsVectorLayer(line_gpkg_path, name_base, "ogr")
-                        if lyr.isValid():
-                            QgsProject.instance().addMapLayer(lyr)
-                        self._plog("Ligne de coupe GPKG : " + line_gpkg_path)
-                    else:
-                        self._plog("⚠ Sauvegarde ligne : erreur " + str(err))
-                        line_gpkg_path = None
-                except Exception as e:
-                    self._plog("⚠ Sauvegarde ligne impossible : " + str(e))
-
-            # ── Echantillonnage MNT ──────────────────────────────────
-            dem_res  = (dem_layer.rasterUnitsPerPixelX() +
-                        dem_layer.rasterUnitsPerPixelY()) / 2.0
-            line_len = math.hypot(x1-x0, y1-y0)
-            n_pts    = max(int(line_len / max(dem_res, 0.01)), 2)
-
-            distances, elevations = [], []
-            for i in range(n_pts + 1):
-                t  = i / n_pts
-                px = x0 + t * (x1 - x0)
-                py = y0 + t * (y1 - y0)
-                try:
-                    z = sample_dem_at_point(dem_layer, QgsPointXY(px, py))
-                except Exception:
-                    z = float('nan')
-                distances.append(t * line_len)
-                elevations.append(z if z is not None else float('nan'))
-
-            valid = sum(1 for e in elevations if not math.isnan(e))
-            self._plog(str(n_pts+1) + " points, " + str(valid) + " valides.")
-
-            name = ("profil_projete_a" + str(int(alpha)) + "deg_" +
-                    self._safe_name(dem_layer.name()))
-            csv_p, gpkg_p, png_p = self._export_profile_csv_png(
-                distances, elevations, name, out_dir, offset_x, offset_y)
-
-            msg = "Profil projete genere.\nCSV : " + csv_p
-            if gpkg_p:      msg += "\nGPKG profil : " + gpkg_p
-            if line_gpkg_path: msg += "\nGPKG ligne : " + line_gpkg_path
-            if png_p:       msg += "\nPNG : " + png_p
-            QtWidgets.QMessageBox.information(self, "Termine", msg)
-
-        except Exception as e:
-            self._plog("[ERROR] " + str(e))
-            QtWidgets.QMessageBox.critical(self, "Erreur", str(e))
-
-    # ── Cas 2 : Profil développé ──────────────────────────────────────
-    def run_developed_profile(self):
-        import math
-        dem_layer     = self.get_layer_by_combo(self.comboDEM2)
-        profile_layer = self.get_layer_by_combo(self.comboProfileLayer)
-        if not dem_layer or not dem_layer.isValid():
-            QtWidgets.QMessageBox.warning(self, "Erreur", "Sélectionnez un MNT valide.")
-            return
-        if not profile_layer or not profile_layer.isValid():
-            QtWidgets.QMessageBox.warning(self, "Erreur", "Sélectionnez une polyligne valide.")
-            return
-
-        spacing   = float(self.doubleSpinBoxSpacing.value())
-        do_interp = self.checkBoxInterpolate.isChecked()
-        max_gap   = (float(self.doubleSpinBoxMaxGap.value())
-                     if self.checkBoxMaxGap.isChecked() else None)
-        offset_x  = float(self.spinDevOffsetX.value())
-        offset_y  = float(self.spinDevOffsetY.value())
-        out_dir   = self._profile_output_dir()
-
-        self.textLogProfile.clear()
-
-        # Utiliser la sélection si la case est cochée ET qu'il y a une sélection
-        use_sel    = self.chkUseSelection.isChecked()
-        n_selected = profile_layer.selectedFeatureCount()
-
-        if use_sel and n_selected > 0:
-            self._plog("Selection active : " + str(n_selected) + " entite(s) utilisee(s).")
-            request = QgsFeatureRequest().setFilterFids(
-                profile_layer.selectedFeatureIds())
-        elif use_sel and n_selected == 0:
-            self._plog("⚠ 'Utiliser la selection' coché mais aucune entite selectionnee — toutes utilisees.")
-            request = QgsFeatureRequest()
-        else:
-            self._plog("Toutes les entites de la couche utilisees.")
-            request = QgsFeatureRequest()
-
-        # Les entités sont lues directement dans le CRS du MNT : passer par
-        # une couche reprojetée renumérote les entités et perd la sélection.
-        dem_crs = dem_layer.crs()
-        if profile_layer.crs().isValid() and profile_layer.crs() != dem_crs:
-            request.setDestinationCrs(
-                dem_crs, QgsProject.instance().transformContext())
-            self._plog("   Reprojection %s → %s" % (
-                nom_crs(profile_layer.crs()), nom_crs(dem_crs)))
-        self._plog("Profil developpe — " + profile_layer.name() +
-                   " / MNT : " + dem_layer.name())
-
-        try:
-            from qgis.core import QgsPointXY
-
-            distances, elevations = [], []
-            cum_dist = 0.0
-            prev_xy  = None
-
-            for feat in profile_layer.getFeatures(request):
-                geom = feat.geometry()
-                if not geom or geom.isEmpty():
-                    continue
-                polylines = (geom.asMultiPolyline() if geom.isMultipart()
-                             else [geom.asPolyline()])
-
-                for poly in polylines:
-                    if len(poly) < 2:
-                        continue
-
-                    dense_pts = []
-                    for i in range(len(poly) - 1):
-                        try:
-                            ax, ay = poly[i].x(),   poly[i].y()
-                            bx, by = poly[i+1].x(), poly[i+1].y()
-                        except Exception:
-                            ax, ay = float(poly[i][0]),   float(poly[i][1])
-                            bx, by = float(poly[i+1][0]), float(poly[i+1][1])
-                        seg_len = math.hypot(bx-ax, by-ay)
-                        if seg_len == 0:
-                            continue
-                        n_sub = max(1, int(seg_len / spacing))
-                        for k in range(n_sub):
-                            t = k / n_sub
-                            dense_pts.append((ax + t*(bx-ax), ay + t*(by-ay)))
-                    try:
-                        dense_pts.append((poly[-1].x(), poly[-1].y()))
-                    except Exception:
-                        dense_pts.append((float(poly[-1][0]), float(poly[-1][1])))
-
-                    for px, py in dense_pts:
-                        seg = (math.hypot(px - prev_xy[0], py - prev_xy[1])
-                               if prev_xy else 0.0)
-                        cum_dist += seg
-                        prev_xy   = (px, py)
-                        try:
-                            z = sample_dem_at_point(dem_layer, QgsPointXY(px, py))
-                        except Exception:
-                            z = float('nan')
-                        distances.append(cum_dist)
-                        elevations.append(z if z is not None else float('nan'))
-
-            if not distances:
-                QtWidgets.QMessageBox.warning(self, "Erreur",
-                    "Aucun point extrait. Verifiez la couche polyligne.")
-                return
-
-            # Interpolation NoData
-            if do_interp:
-                import numpy as np
-                arr  = np.array(elevations, dtype=float)
-                nans = np.isnan(arr)
-                if nans.any() and not nans.all():
-                    idx      = np.arange(len(arr))
-                    arr_fill = np.interp(idx[nans], idx[~nans], arr[~nans])
-                    if max_gap is not None:
-                        dist_arr = np.array(distances)
-                        valid_idx = idx[~nans]
-                        for j, ni in enumerate(np.where(nans)[0]):
-                            left = np.searchsorted(valid_idx, ni) - 1
-                            right = left + 1
-                            if 0 <= left and right < len(valid_idx):
-                                gap = dist_arr[valid_idx[right]] - dist_arr[valid_idx[left]]
-                                if gap > max_gap:
-                                    arr_fill[j] = float('nan')
-                    arr[nans] = arr_fill
-                    elevations = arr.tolist()
-
-            valid = sum(1 for e in elevations if not math.isnan(float(e)))
-            self._plog(str(len(distances)) + " points, " + str(valid) + " valides.")
-
-            sel_suffix = "_sel" if (use_sel and n_selected > 0) else ""
-            name = ("profil_dev" + sel_suffix + "_" +
-                    self._safe_name(profile_layer.name()) + "_" +
-                    self._safe_name(dem_layer.name()))
-            csv_p, gpkg_p, png_p = self._export_profile_csv_png(
-                distances, elevations, name, out_dir, offset_x, offset_y)
-
-            msg = "Profil developpe genere.\nCSV : " + csv_p
-            if gpkg_p: msg += "\nGPKG : " + gpkg_p
-            if png_p:  msg += "\nPNG : " + png_p
-            QtWidgets.QMessageBox.information(self, "Termine", msg)
-
-        except Exception as e:
-            self._plog("[ERROR] " + str(e))
-            QtWidgets.QMessageBox.critical(self, "Erreur", str(e))
-
     def run_mnt_analysis(self):
         dem_layer = self.get_layer_by_combo(self.comboProspectDEM)
         if not dem_layer or not dem_layer.isValid():
@@ -938,9 +445,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
 
             self.progressProspect.setValue(100)
             self.log("✓ Analyse MNT terminée.")
-            QtWidgets.QMessageBox.information(
-                self, "Terminé",
-                f"Analyse MNT terminée.\nFichiers : {out_dir}")
+            self.annoncer(f"Analyse du MNT terminée, fichiers dans {out_dir}")
 
         except Exception as e:
             self.log(f"[ERROR] {e}")
@@ -948,249 +453,6 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
             self.progressProspect.setValue(0)
 
      # ======================================================================
-    # --- ONGLET 5 : Identification doline ---
-
-    ### Methode simple
-    # etape :
-    # 1. MNT fill sink processing.run("sagang:fillsinksxxlwangliu", {'ELEV':,'FILLED':,'MINSLOPE':0.1})
-    # 2. Sink=MNT_fill-MNT 
-    # 3. Vectoriser Sink > 1 m processing.run("native:pixelstopoints", {'INPUT_RASTER':'C:/Users/burru/Downloads/test_pulgin/Sink_1m.tif','RASTER_BAND':1,'FIELD_NAME':'VALUE','OUTPUT':'TEMPORARY_OUTPUT'})
-    # 4. suprrimer les pixel seuls (OPTION)
-    # 5. partitionnement DBSCAN processing.run("native:dbscanclustering", {'INPUT':'memory://Point?crs=EPSG:2154&field=VALUE:double(20,8)&uid={35a59a33-7425-46c0-b321-5adf96d17bdf}','MIN_SIZE':5,'EPS':1,'DBSCAN*':False,'FIELD_NAME':'CLUSTER_ID','SIZE_FIELD_NAME':'CLUSTER_SIZE','OUTPUT':'TEMPORARY_OUTPUT'})
-    # 6. geometrie d'emprise minimale (retirer la plus grande) processing.run("qgis:minimumboundinggeometry", {'INPUT':'memory://Point?crs=EPSG:2154&field=VALUE:double(20,8)&field=CLUSTER_ID:integer(0,0)&field=CLUSTER_SIZE:integer(0,0)&uid={10d8e98c-a84f-411c-8aff-4e98d1276945}','FIELD':'CLUSTER_ID','TYPE':3,'OUTPUT':'TEMPORARY_OUTPUT'})
-    # 7. Statistique dans le polygone
-    # 8. centroide processing.run("native:centroids", {'INPUT':'memory://Polygon?crs=EPSG:2154&field=id:integer(20,0)&field=CLUSTER_ID:integer(0,0)&field=area:double(20,6)&field=perimeter:double(20,6)&uid={70a1f0c1-ff95-45ea-be57-a10b78f03e56}','ALL_PARTS':False,'OUTPUT':'TEMPORARY_OUTPUT'})
-
-    def selectOutputDirDoline(self):
-        """Slot pour choisir le dossier de sortie via un dialog."""
-        start = self.lineOutFolderDolines.text().strip() or os.path.expanduser("~")
-        dirpath = QtWidgets.QFileDialog.getExistingDirectory(self, "Choisir dossier de sortie", start)
-        if dirpath:
-            self.lineOutFolderDolines.setText(dirpath)
-
-
-    def main_find_dolines(self):
-        """Fonction principale à appeler depuis l'onglet du plugin.
-        dem_layer : QgsRasterLayer ou chemin
-        out_folder : dossier pour écrire les sorties (optionnel). Si None, tout en mémoire.
-        params : dict pour surcharger les paramètres par défaut
-        Retourne un dictionnaire des sorties principales : {'polygons':..., 'centroids':...}
-        """
-        import os
-        from pathlib import Path
-
-        # --- dossier de sortie (None -> tout en mémoire) ---
-        out_folder_text = self.lineOutFolderDolines.text().strip()
-        out_folder = Path(out_folder_text) if out_folder_text else None
-        if out_folder is not None:
-            out_folder.mkdir(parents=True, exist_ok=True)
-
-        # --- sauvegarde temporaire ? (bool) ---
-        save_temp = bool(self.checkBox_savetemp.isChecked())
-
-        # --- paramètres depuis l'UI (avec fallback si les widgets n'existent pas) ---
-        def _spin(attr, default):
-            w = getattr(self, attr, None)
-            return float(w.value()) if w is not None else default
-
-        minslope       = _spin('spinDolineMinSlope',   0.1)
-        sink_threshold = _spin('spinDolineSinkThresh',  1.0)
-        dbscan_eps     = _spin('spinDolineEps',         5.0)
-        dbscan_min     = int(_spin('spinDolineMinPts',  5.0))
-
-        outputs = {}
-
-        # --- récupère le MNT choisi ---
-        dem_name = self.comboDolinesDEM.currentText()
-        if not dem_name:
-            QtWidgets.QMessageBox.warning(self, "Erreur", "Sélectionne un MNT.")
-            return outputs
-
-        layers = QgsProject.instance().mapLayersByName(dem_name)
-        if not layers:
-            QtWidgets.QMessageBox.warning(self, "Erreur", f"Couche {dem_name} introuvable.")
-            return outputs
-        dem_layer = self.get_layer_by_combo(self.comboDolinesDEM) or layers[0]
-
-        if fill_sinks_algorithm() is None:
-            QtWidgets.QMessageBox.critical(self, "Dolines", FILL_SINKS_MISSING)
-            self.textLogDolines.append(FILL_SINKS_MISSING)
-            return outputs
-
-        step = 0
-        try:
-            # --- 1. remplissage des sinks ---
-            step += 1
-            if save_temp and out_folder:
-                path_filled = str(out_folder / 'filled.tif')
-                if os.path.exists(path_filled):
-                    os.remove(path_filled)
-            else:
-                path_filled = 'TEMPORARY_OUTPUT'
-            filled = fill_sinks(dem_layer, minslope=minslope, filled_output=path_filled)
-            QgsMessageLog.logMessage(f"[dolines] filled: {filled}", "Speleo", Qgis.Info)
-            
-            self.progressDolines.setValue(int(step/8*100))
-
-            step += 1
-            # --- 2. raster des sinks ---
-            if save_temp and out_folder:
-                path_sink = str(out_folder / 'sink.tif')
-                if os.path.exists(path_sink):
-                    os.remove(path_sink)
-            else:
-                path_sink = 'TEMPORARY_OUTPUT'
-            sink_raster = compute_sink_raster(dem_layer, filled, threshold=sink_threshold, sink_output=path_sink)
-            QgsMessageLog.logMessage(f"[dolines] sink_raster: {sink_raster}", "Speleo", Qgis.Info)
-
-            self.progressDolines.setValue(int(step/8*100))
-
-            step += 1
-
-            # --- 3. vectorisation des sinks (points) ---
-            if save_temp and out_folder:
-                path_point = str(out_folder / 'points.shp')
-                if os.path.exists(path_point):
-                    os.remove(path_point)
-            else:
-                path_point = 'memory:'
-            points = vectorize_sinks(sink_raster, vector_output=path_point)
-            outputs['points'] = points
-
-            self.progressDolines.setValue(int(step/8*100))
-
-            step += 2
-
-            # --- 4/5. clustering DBSCAN ---
-            if save_temp and out_folder:
-                path_clustered = str(out_folder / 'clustered.shp')
-                if os.path.exists(path_clustered):
-                    os.remove(path_clustered)
-            else:
-                path_clustered = 'memory:'
-            clustered = dbscan_partition(points, eps=dbscan_eps, min_size=dbscan_min, vector_output=path_clustered)
-            outputs['clustered'] = clustered
-
-            self.progressDolines.setValue(int(step/8*100))
-
-            step += 1
-
-            # --- 6. minimum bounding geometry sur clusters ---
-            if save_temp and out_folder:
-                path_mbg = str(out_folder / 'mbg.shp')
-                if os.path.exists(path_mbg):
-                    os.remove(path_mbg)
-            else:
-                path_mbg = 'memory:'
-            mbg = minimum_bounding_geometry(clustered, field='CLUSTER_ID', keep_largest=False, vector_output=path_mbg)
-            outputs['mbg_polygons'] = mbg
-
-            self.progressDolines.setValue(int(step/8*100))
-
-            step += 1
-
-            # --- 7. statistiques zonales ---
-            if save_temp and out_folder:
-                path_stats = str(out_folder / 'stats.shp')
-                if os.path.exists(path_stats):
-                    os.remove(path_stats)
-            else:
-                path_stats = 'memory:'
-            stats = zonal_statistics(mbg, sink_raster, stats_prefix='Profondeur_', vector_output=path_stats)
-            outputs['stats_polygons'] = stats
-            QgsMessageLog.logMessage(f"[dolines] stats: {stats}", "Speleo", Qgis.Info)
-
-
-            self.progressDolines.setValue(int(step/8*100))
-
-            step += 1
-
-            # si on veut afficher dans QGIS (en mémoire), on ajoute toujours la couche si c'est une QgsVectorLayer
-            if not out_folder:
-                try:
-                    if isinstance(stats, QgsVectorLayer):
-                        QgsProject.instance().addMapLayer(stats)
-                except Exception:
-                    # certains wrappers retournent un path/objet, on ignore si on ne peut pas ajouter
-                    pass
-
-            # --- 8. extraction des centroïdes avec stats ---
-            if save_temp and out_folder:
-                path_centroid = str(out_folder / 'centroids.shp')
-                if os.path.exists(path_centroid):
-                    os.remove(path_centroid)
-            else:
-                path_centroid = 'memory:'
-            final_centroids = extract_centroids_with_stats(stats, vector_output=path_centroid)
-            outputs['centroids'] = final_centroids
-            QgsMessageLog.logMessage(f"[dolines] centroids: {final_centroids}", "Speleo", Qgis.Info)
-            
-            self.progressDolines.setValue(int(step/8*100))
-
-            if not out_folder:
-                try:
-                    if isinstance(final_centroids, QgsVectorLayer):
-                        QgsProject.instance().addMapLayer(final_centroids)
-                except Exception:
-                    pass
-
-            # --- écriture GPKG si on a un dossier de sortie et qu'on ne garde pas les fichiers temporaires ---
-            if out_folder and not save_temp:
-                gpkg_path = str(out_folder / "dolines.gpkg")
-
-                # Supprime le GPKG existant pour partir propre (évite les conflits de layername)
-                if os.path.exists(gpkg_path):
-                    os.remove(gpkg_path)
-
-                # Écrire les polygones (stats) si présents
-                if 'stats_polygons' in outputs and outputs['stats_polygons'] is not None:
-                    options = QgsVectorFileWriter.SaveVectorOptions()
-                    options.driverName = "GPKG"
-                    options.layerName = "dolines_polygons"
-                    res = QgsVectorFileWriter.writeAsVectorFormatV3(
-                        outputs['stats_polygons'],
-                        gpkg_path,
-                        QgsProject.instance().transformContext(),
-                        options
-                    )
-                    QgsMessageLog.logMessage(f"[dolines] write polygons result: {res}", "Speleo", Qgis.Info)
-
-                # Écrire les centroïdes si présents (ajoute comme seconde couche dans le GPKG)
-                if 'centroids' in outputs and outputs['centroids'] is not None:
-                    options = QgsVectorFileWriter.SaveVectorOptions()
-                    options.driverName = "GPKG"
-                    options.layerName = "dolines_centroids"
-                    # si gpkg existe, CreateOrOverwriteLayer permet d'ajouter une nouvelle couche
-                    options.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
-                    res = QgsVectorFileWriter.writeAsVectorFormatV3(
-                        outputs['centroids'],
-                        gpkg_path,
-                        QgsProject.instance().transformContext(),
-                        options
-                    )
-                    QgsMessageLog.logMessage(f"[dolines] write centroids result: {res}", "Speleo", Qgis.Info)
-                    # --- ouvrir automatiquement le GPKG dans QGIS ---
-                gpkg_uri = f"{gpkg_path}|layername=dolines_polygons"
-                gpkg_layer_poly = QgsVectorLayer(gpkg_uri, "Dolines - Polygones", "ogr")
-                if gpkg_layer_poly.isValid():
-                    QgsProject.instance().addMapLayer(gpkg_layer_poly)
-
-                gpkg_uri_centroids = f"{gpkg_path}|layername=dolines_centroids"
-                gpkg_layer_centroids = QgsVectorLayer(gpkg_uri_centroids, "Dolines - Centroides", "ogr")
-                if gpkg_layer_centroids.isValid():
-                    QgsProject.instance().addMapLayer(gpkg_layer_centroids)
-
-            QgsMessageLog.logMessage("[dolines] Traitement terminé.", "Speleo", level=Qgis.Info)
-            return outputs
-
-        except Exception as e:
-            QgsMessageLog.logMessage(f"[dolines] Erreur pendant le traitement: {e}", "Speleo", level=Qgis.Critical)
-            QtWidgets.QMessageBox.critical(self, "Erreur", f"Traitement interrompu : {e}")
-            return outputs
-
-
-
-    # ======================================================================
     # --- ONGLET 5 : Import Therion ---
 
     def _browse_dir(self, line_edit):
@@ -1659,10 +921,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
             self._tlog("⚠ Couches sans système de coordonnées : ajoutez « cs "
                        "EPSG:2154 » (ou le vôtre) au thconfig.")
         if not silencieux:
-            QtWidgets.QMessageBox.information(
-                self, "Import Therion terminé",
-                f"Couches importées dans le groupe « {group_name} ».\n"
-                f"GPKG dans : {outputs_path}")
+            self.annoncer(f"Couches importées dans le groupe « {group_name} »")
         return chargees
 # -------------------------------------------------
 # Classe Plugin QGIS standard

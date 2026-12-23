@@ -50,6 +50,11 @@ def _icon():
 #   1) Épaisseur de roche
 # ═══════════════════════════════════════════════════════════════════════
 
+#: Les mêmes familles que dans la fenêtre du plugin.
+FAMILLES = {"base": "1. Base", "avance": "2. Avancé",
+            "dev": "3. En développement"}
+
+
 class EpaisseurRocheAlgorithm(QgsProcessingAlgorithm):
     DEM = "DEM"
     CAVITE = "CAVITE"
@@ -63,10 +68,10 @@ class EpaisseurRocheAlgorithm(QgsProcessingAlgorithm):
         return "Épaisseur de roche"
 
     def group(self):
-        return "Cavités"
+        return FAMILLES["avance"]
 
     def groupId(self):
-        return "cavites"
+        return "avance"
 
     def shortHelpString(self):
         return ("Différence entre l'altitude de surface (MNT) et l'altitude de la cavité "
@@ -155,10 +160,10 @@ class VisualisationsMNTAlgorithm(QgsProcessingAlgorithm):
         return "Visualisations MNT (prospection)"
 
     def group(self):
-        return "MNT"
+        return FAMILLES["base"]
 
     def groupId(self):
-        return "mnt"
+        return "base"
 
     def shortHelpString(self):
         return ("Produits dérivés du MNT pour la prospection karstique : ombrage, "
@@ -253,214 +258,6 @@ class VisualisationsMNTAlgorithm(QgsProcessingAlgorithm):
 
 
 # ═══════════════════════════════════════════════════════════════════════
-#   3) Détection de dolines
-# ═══════════════════════════════════════════════════════════════════════
-
-class DolinesAlgorithm(QgsProcessingAlgorithm):
-    DEM = "DEM"
-    MINSLOPE = "MINSLOPE"
-    SEUIL = "SEUIL"
-    EPS = "EPS"
-    MINPTS = "MINPTS"
-    POLYGONES = "POLYGONES"
-    CENTROIDES = "CENTROIDES"
-
-    def name(self):
-        return "dolines"
-
-    def displayName(self):
-        return "Détection de dolines"
-
-    def group(self):
-        return "MNT"
-
-    def groupId(self):
-        return "mnt"
-
-    def shortHelpString(self):
-        return ("Détecte les dépressions fermées : comblement des cuvettes, "
-                "différence avec le MNT, vectorisation au-delà du seuil, "
-                "regroupement DBSCAN, emprises minimales et statistiques.\n\n"
-                "Nécessite un algorithme de comblement : SAGA "
-                "(sagang:fillsinksxxlwangliu) ou, à défaut, native:fillsinks / "
-                "GRASS r.fill.dir.")
-
-    def createInstance(self):
-        return DolinesAlgorithm()
-
-    def initAlgorithm(self, config=None):
-        self.addParameter(QgsProcessingParameterRasterLayer(self.DEM, "MNT"))
-        self.addParameter(QgsProcessingParameterNumber(
-            self.MINSLOPE, "Pente minimale du comblement",
-            QgsProcessingParameterNumber.Double, defaultValue=0.1))
-        self.addParameter(QgsProcessingParameterNumber(
-            self.SEUIL, "Profondeur minimale (m)",
-            QgsProcessingParameterNumber.Double, defaultValue=1.0))
-        self.addParameter(QgsProcessingParameterNumber(
-            self.EPS, "Distance de regroupement DBSCAN (m)",
-            QgsProcessingParameterNumber.Double, defaultValue=5.0))
-        self.addParameter(QgsProcessingParameterNumber(
-            self.MINPTS, "Nombre minimal de pixels par doline",
-            QgsProcessingParameterNumber.Integer, defaultValue=5, minValue=1))
-        self.addParameter(QgsProcessingParameterFeatureSink(
-            self.POLYGONES, "Dolines (emprises)", QgsProcessing.TypeVectorPolygon))
-        self.addParameter(QgsProcessingParameterFeatureSink(
-            self.CENTROIDES, "Dolines (centroïdes)", QgsProcessing.TypeVectorPoint,
-            optional=True))
-
-    def processAlgorithm(self, parameters, context, feedback):
-        import processing
-        dem = self.parameterAsRasterLayer(parameters, self.DEM, context)
-        if dem is None:
-            raise QgsProcessingException("MNT invalide.")
-        alg = su.fill_sinks_algorithm()
-        if alg is None:
-            raise QgsProcessingException(su.FILL_SINKS_MISSING)
-        feedback.pushInfo("Comblement des dépressions : %s" % alg)
-
-        filled = su.fill_sinks(dem, self.parameterAsDouble(parameters, self.MINSLOPE, context))
-        feedback.setProgress(25)
-        sink_raster = su.compute_sink_raster(
-            dem, filled, threshold=self.parameterAsDouble(parameters, self.SEUIL, context))
-        feedback.setProgress(45)
-        points = su.vectorize_sinks(sink_raster)
-        feedback.setProgress(60)
-        clustered = su.dbscan_partition(
-            points, eps=self.parameterAsDouble(parameters, self.EPS, context),
-            min_size=self.parameterAsInt(parameters, self.MINPTS, context))
-        feedback.setProgress(75)
-        mbg = su.minimum_bounding_geometry(clustered, field="CLUSTER_ID", keep_largest=False)
-        stats = su.zonal_statistics(mbg, sink_raster, stats_prefix="Profondeur_")
-        feedback.setProgress(90)
-
-        poly_layer = su.as_layer(stats, "dolines")
-        sink, dest = self.parameterAsSink(
-            parameters, self.POLYGONES, context, poly_layer.fields(),
-            QgsWkbTypes.Polygon, poly_layer.crs())
-        for f in poly_layer.getFeatures():
-            sink.addFeature(f)
-
-        results = {self.POLYGONES: dest}
-        if parameters.get(self.CENTROIDES) is not None:
-            cents = su.as_layer(su.extract_centroids_with_stats(stats), "centroides")
-            csink, cdest = self.parameterAsSink(
-                parameters, self.CENTROIDES, context, cents.fields(),
-                QgsWkbTypes.Point, cents.crs())
-            for f in cents.getFeatures():
-                csink.addFeature(f)
-            results[self.CENTROIDES] = cdest
-        feedback.setProgress(100)
-        return results
-
-
-# ═══════════════════════════════════════════════════════════════════════
-#   4) Profil développé (CSV)
-# ═══════════════════════════════════════════════════════════════════════
-
-class ProfilDeveloppeAlgorithm(QgsProcessingAlgorithm):
-    DEM = "DEM"
-    LIGNE = "LIGNE"
-    PAS = "PAS"
-    INTERP = "INTERP"
-    CSV = "CSV"
-
-    def name(self):
-        return "profildeveloppe"
-
-    def displayName(self):
-        return "Profil développé le long d'une polyligne"
-
-    def group(self):
-        return "MNT"
-
-    def groupId(self):
-        return "mnt"
-
-    def shortHelpString(self):
-        return ("Échantillonne le MNT le long d'une polyligne et écrit un CSV "
-                "X = distance cumulée (m), Y = altitude (m).\n\n"
-                "La polyligne est reprojetée dans le SCR du MNT si nécessaire.")
-
-    def createInstance(self):
-        return ProfilDeveloppeAlgorithm()
-
-    def initAlgorithm(self, config=None):
-        self.addParameter(QgsProcessingParameterRasterLayer(self.DEM, "MNT"))
-        self.addParameter(QgsProcessingParameterFeatureSource(
-            self.LIGNE, "Polyligne", [QgsProcessing.TypeVectorLine]))
-        self.addParameter(QgsProcessingParameterNumber(
-            self.PAS, "Espacement des points (m)",
-            QgsProcessingParameterNumber.Double, defaultValue=1.0, minValue=0.01))
-        self.addParameter(QgsProcessingParameterBoolean(
-            self.INTERP, "Interpoler les trous (NoData)", defaultValue=True))
-        self.addParameter(QgsProcessingParameterFileDestination(
-            self.CSV, "Profil (CSV)", fileFilter="CSV (*.csv)"))
-
-    def processAlgorithm(self, parameters, context, feedback):
-        import csv
-        import math
-        from qgis.core import QgsCoordinateTransform, QgsProject
-        dem = self.parameterAsRasterLayer(parameters, self.DEM, context)
-        source = self.parameterAsSource(parameters, self.LIGNE, context)
-        pas = self.parameterAsDouble(parameters, self.PAS, context)
-        interp = self.parameterAsBool(parameters, self.INTERP, context)
-        out = self.parameterAsFileOutput(parameters, self.CSV, context)
-        if dem is None or source is None:
-            raise QgsProcessingException("MNT ou polyligne invalide.")
-
-        xform = None
-        if source.sourceCrs() != dem.crs():
-            xform = QgsCoordinateTransform(source.sourceCrs(), dem.crs(),
-                                           QgsProject.instance())
-            feedback.pushInfo("Reprojection %s → %s" % (
-                nom_crs(source.sourceCrs()), nom_crs(dem.crs())))
-        distances, elevations = [], []
-        cum, prev = 0.0, None
-        total = source.featureCount() or 1
-        for i, feat in enumerate(source.getFeatures()):
-            if feedback.isCanceled():
-                break
-            geom = QgsGeometry(feat.geometry())
-            if geom.isEmpty():
-                continue
-            if xform:
-                geom.transform(xform)
-            parts = geom.asMultiPolyline() if geom.isMultipart() else [geom.asPolyline()]
-            for part in parts:
-                for a, b in zip(part[:-1], part[1:]):
-                    seg = math.hypot(b.x() - a.x(), b.y() - a.y())
-                    n = max(1, int(seg / pas))
-                    for k in range(n):
-                        t = k / float(n)
-                        p = QgsPointXY(a.x() + t * (b.x() - a.x()), a.y() + t * (b.y() - a.y()))
-                        cum += 0.0 if prev is None else math.hypot(p.x() - prev.x(), p.y() - prev.y())
-                        prev = p
-                        z = su.sample_dem_at_point(dem, p)
-                        distances.append(cum)
-                        elevations.append(z)
-                if part:
-                    p = QgsPointXY(part[-1])
-                    cum += 0.0 if prev is None else math.hypot(p.x() - prev.x(), p.y() - prev.y())
-                    prev = p
-                    distances.append(cum)
-                    elevations.append(su.sample_dem_at_point(dem, p))
-            feedback.setProgress(100.0 * (i + 1) / total)
-
-        if not distances:
-            raise QgsProcessingException("Aucun point échantillonné.")
-        if interp:
-            elevations = su.fill_gaps_linear(distances, elevations)
-        valides = sum(1 for z in elevations if z is not None)
-        feedback.pushInfo("%d points, %d valides." % (len(distances), valides))
-        with open(out, "w", newline="", encoding="utf-8-sig") as fh:
-            w = csv.writer(fh)
-            w.writerow(["X_distance_m", "Y_altitude_m"])
-            for d, z in zip(distances, elevations):
-                w.writerow([round(d, 3), "" if z is None else round(z, 3)])
-        return {self.CSV: out}
-
-
-# ═══════════════════════════════════════════════════════════════════════
 #   5) Drapage d'une polyligne sur le MNT
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -477,10 +274,10 @@ class DrapageAlgorithm(QgsProcessingAlgorithm):
         return "Draper une polyligne sur le MNT (3D)"
 
     def group(self):
-        return "MNT"
+        return FAMILLES["avance"]
 
     def groupId(self):
-        return "mnt"
+        return "avance"
 
     def shortHelpString(self):
         return ("Densifie la polyligne et lui donne l'altitude du MNT : sortie "
@@ -543,10 +340,10 @@ class ProspectionKarstAlgorithm(QgsProcessingAlgorithm):
         return "Prospection karstique (candidats)"
 
     def group(self):
-        return "MNT"
+        return FAMILLES["dev"]
 
     def groupId(self):
-        return "mnt"
+        return "dev"
 
     def shortHelpString(self):
         return (
@@ -712,10 +509,10 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
         return "Coupe de cavité (développée ou projetée)"
 
     def group(self):
-        return "Coupes"
+        return FAMILLES["avance"]
 
     def groupId(self):
-        return "coupes"
+        return "avance"
 
     def shortHelpString(self):
         return (
@@ -987,10 +784,10 @@ class ProspectionNuageAlgorithm(QgsProcessingAlgorithm):
         return "Prospection karstique sur nuage de points"
 
     def group(self):
-        return "MNT"
+        return FAMILLES["dev"]
 
     def groupId(self):
-        return "mnt"
+        return "dev"
 
     def shortHelpString(self):
         return (
@@ -1149,10 +946,10 @@ class ReorienterAlgorithm(QgsProcessingAlgorithm):
         return "Réorienter un dessin (plan ou coupe)"
 
     def group(self):
-        return "Coupes"
+        return FAMILLES["base"]
 
     def groupId(self):
-        return "coupes"
+        return "base"
 
     def shortHelpString(self):
         return (
@@ -1295,10 +1092,10 @@ class SpeleoToolsProvider(QgsProcessingProvider):
 
     def loadAlgorithms(self):
         for alg in (EpaisseurRocheAlgorithm(), VisualisationsMNTAlgorithm(),
-                    DolinesAlgorithm(), ProspectionKarstAlgorithm(),
+                    ProspectionKarstAlgorithm(),
                     ProspectionNuageAlgorithm(), CoupeCaviteAlgorithm(),
                     ReorienterAlgorithm(),
-                    ProfilDeveloppeAlgorithm(), DrapageAlgorithm()):
+                    DrapageAlgorithm()):
             if (isinstance(alg, ProspectionNuageAlgorithm)
                     and not NUAGE_DISPONIBLE):
                 continue

@@ -74,7 +74,7 @@ facultatif : sans lui, la coupe sort sans profil de terrain.
 esri`).
 
 L'outil s'appelle depuis la boîte à outils Processing :
-`SpeleoTools → Coupes → Coupe de cavité (développée ou projetée)`.
+`SpeleoTools → 2. Avancé → Coupe de cavité (développée ou projetée)`.
 
 ### Les paramètres
 

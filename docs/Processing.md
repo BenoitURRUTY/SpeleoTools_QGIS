@@ -6,7 +6,8 @@ nav_order: 16
 # Boîte à outils Processing
 
 Les traitements du plugin sont aussi publiés comme algorithmes QGIS, dans le groupe
-**SpeleoTools** de la boîte à outils. Même code, même résultat que les onglets, mais
+**SpeleoTools** de la boîte à outils, avec les mêmes familles que dans la fenêtre : Base,
+Avancé, En développement. Même code, même résultat que les onglets, mais
 utilisable autrement.
 
 ## Notice d'utilisation
@@ -16,7 +17,7 @@ utilisable autrement.
 - **traitement par lot** : clic droit sur un algorithme → *Exécuter comme processus de
   lot*, une ligne par cavité ou par dalle de MNT ;
 - **modèles graphiques** : enchaîner les traitements avec ceux de QGIS, par exemple
-  découper un MNT, calculer le VAT, détecter les dolines et filtrer par profondeur ;
+  découper un MNT, calculer le VAT, classer les cuvettes et filtrer par profondeur ;
 - **console Python et `qgis_process`** : automatisation, scripts reproductibles ;
 - **tâche de fond** : barre de progression et bouton Annuler, ce que les onglets n'ont
   pas ;
@@ -29,12 +30,10 @@ utilisable autrement.
 | --- | --- | --- | --- |
 | Épaisseur de roche | `speleotools:epaisseurroche` | MNT, couche cavité, dédoublonnage | couche de points |
 | Visualisations MNT | `speleotools:visualisationsmnt` | MNT, liste de produits, paramètres | GeoTIFF dans un dossier |
-| Détection de dolines | `speleotools:dolines` | MNT, seuils | polygones (+ centroïdes) |
 | Prospection karstique | `speleotools:prospectionkarst` | MNT, profil de recherche | cuvettes, bassins, candidats |
 | Prospection sur nuage de points | `speleotools:prospectionnuage` | nuage classé, emprise | trous, minima, échos sous le sol, MNT fin |
 | Coupe de cavité | `speleotools:coupecavite` | visées 3D, stations, MNT, coupe de Therion | galeries, terrain, liaisons, stations |
 | Réorienter un dessin | `speleotools:reorienter` | couches, angle ou ligne de référence | GeoPackage |
-| Profil développé | `speleotools:profildeveloppe` | MNT, polyligne, pas | CSV |
 | Drapage sur le MNT | `speleotools:drapagemnt` | MNT, polyligne, pas | polyligne 3D |
 
 Chaque algorithme affiche son aide dans le panneau de droite : elle reprend l'essentiel
@@ -47,11 +46,6 @@ de la méthode décrite dans les fiches correspondantes.
 processing.run("speleotools:epaisseurroche",
                {"DEM": mnt, "CAVITE": cavite, "DEDUP": True,
                 "OUTPUT": "/tmp/epaisseur.gpkg"})
-
-# profil le long de chaque cheminement d'une couche
-processing.run("speleotools:profildeveloppe",
-               {"DEM": mnt, "LIGNE": cheminements, "PAS": 1.0,
-                "INTERP": True, "CSV": "/tmp/profil.csv"})
 
 # préparer une couche 3D pour l'épaisseur à partir d'un tracé 2D
 processing.run("speleotools:drapagemnt",
@@ -93,12 +87,10 @@ Rien, du point de vue du calcul : les deux appellent les mêmes fonctions de
 | --- | --- |
 | `epaisseurroche` | [Epaisseur_roche.md](Epaisseur_roche.md) |
 | `visualisationsmnt` | [Visualisations_MNT.md](Visualisations_MNT.md) |
-| `dolines` | [Dolines.md](Dolines.md) |
 | `prospectionkarst` | [Prospection.md](Prospection.md) |
 | `prospectionnuage` | [Prospection_nuage.md](Prospection_nuage.md) |
 | `coupecavite` | [Coupe_speleo.md](Coupe_speleo.md) |
 | `reorienter` | [Reorienter.md](Reorienter.md) |
-| `profildeveloppe` | [Profils.md](Profils.md), mode développé |
 | `drapagemnt` | ci-dessous |
 
 ### Drapage sur le MNT
@@ -122,6 +114,3 @@ Les onglets **Therion**, **Import Therion**, **Topo ancienne** et **Coupe géolo
 n'ont pas d'équivalent Processing : ils pilotent des fichiers ou un tracé à la main. Pour
 compiler plusieurs cavités d'un coup, voir *Compiler un dossier* dans
 l'[onglet Therion](Therion.md).
-Le **profil projeté** n'y est pas non plus, sa ligne de coupe dépendant d'un choix
-visuel d'emprise ; en lot, tracer les lignes de coupe voulues et utiliser le profil
-développé.

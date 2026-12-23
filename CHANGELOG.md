@@ -1,5 +1,53 @@
 # Journal des versions
 
+## 1.9.1
+
+### Retiré
+
+- **Dolines** (page et algorithme `speleotools:dolines`). **Prospection sur MNT** trouve les
+  mêmes dépressions fermées, les type, les classe, et n'a besoin ni de SAGA ni de GRASS.
+- **Profils** (page et algorithme `speleotools:profildeveloppe`). **Coupe de cavité** et
+  **Coupe + terrain** tracent la ligne de sol avec la cavité. Pour une ligne de sol seule :
+  `speleotools:drapagemnt`.
+
+Un modèle ou un script qui appelle l'un de ces deux algorithmes ne marchera plus. La
+version 1.8.3 les contient encore.
+
+### Déplacé
+
+- **Réorienter un dessin** s'ouvre par un bouton de la page Topo ancienne, et passe dans le
+  groupe « 1. Base » de la boîte à outils. L'identifiant `speleotools:reorienter` ne
+  change pas.
+
+### Corrigé
+
+- Quatre fiches indiquaient l'ancien emplacement des outils dans la boîte à outils.
+
+## 1.9
+
+### La fenêtre, refaite
+
+- **Trois familles d'outils** dans un menu à gauche : Base, Avancé, En développement. La
+  boîte à outils de traitement suit le même rangement ; les identifiants des algorithmes
+  n'ont pas changé, vos modèles et scripts marchent toujours.
+- Coupe de cavité, Réorienter et les deux Prospections, jusqu'ici cachées dans la boîte à
+  outils, ont leur page et s'ouvrent avec les couches déjà choisies.
+- Même présentation partout, accordée au thème clair ou sombre de QGIS : le bouton
+  d'action toujours visible en bas, les réglages rares repliés, le journal réduit à sa
+  dernière ligne, un lien vers la notice.
+
+### Moins de clics
+
+- Le **MNT choisi dans un outil l'est dans tous**. Au départ, le plugin propose celui dont
+  le nom ressemble à un MNT, et la polygonale 3D pour l'épaisseur de roche.
+- **Traitement MNT** : les trois images conseillées sont déjà cochées.
+- Les messages de réussite passent dans la barre de QGIS, sans fenêtre à fermer.
+- Dernier outil, familles ouvertes et taille de la fenêtre sont retenus.
+
+### Corrigé
+
+- La fenêtre dépassait des petits écrans, et la page Coupe géologique débordait en largeur.
+
 ## 1.8.3
 
 Essais sur un réseau de 10 500 visées, 88 000 avec les antennes, et un MNT de 0,5 m.

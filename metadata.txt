@@ -2,8 +2,8 @@
 name=SpeleoTools
 qgisMinimumVersion=3.22
 qgisMaximumVersion=3.99
-description=Outils spéléo et karst pour QGIS : projets Therion (création depuis un .th, thconfig, compilation), import Therion, épaisseur roche, profils, prospection sur MNT et sur nuage de points, coupes de cavité avec profil de terrain, réorientation des plans et des coupes, topographies anciennes, coupes géologiques.
-version=1.8.3
+description=Outils spéléo et karst pour QGIS : projets Therion (création depuis un .th, thconfig, compilation), import Therion, épaisseur roche, prospection sur MNT et sur nuage de points, coupes de cavité avec profil de terrain, réorientation des plans et des coupes, topographies anciennes, coupes géologiques.
+version=1.9.1
 author=Benoit Urruty
 email=b.urruty77@gmail.com
 about=Plugin QGIS pour la spéléologie.
@@ -18,6 +18,11 @@ experimental=False
 deprecated=False
 hasProcessingProvider=yes
 changelog=
+    1.9.1 - Dolines et Profils retirés : Prospection sur MNT et Coupe de cavité
+          les remplacent ; Réorienter rejoint Topo ancienne
+    1.9 - Nouvelle fenêtre : outils rangés en trois familles (Base, Avancé,
+          En développement), présentation unifiée, thème sombre, MNT choisi une
+          fois pour tous les outils, réglages rares repliés
     1.8.3 - Prospection sur MNT huit fois plus rapide, marches de falaise
           écartées de la tête du classement ; projets Therion avec gros MNT
           ouverts sans attendre ; MNT sans code EPSG mieux gérés

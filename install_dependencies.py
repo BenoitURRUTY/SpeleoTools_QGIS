@@ -35,14 +35,14 @@ class Dep(NamedTuple):
 
 DEPENDENCIES: list[Dep] = [
     Dep("numpy",      "numpy",      "1.20", True,
-        "Calculs matriciels (analyses MNT, profils)"),
+        "Calculs matriciels (analyses MNT, coupes)"),
     Dep("rvt",        "rvt-py",     "2.2",  False,
         "Relief Visualization Toolbox — SVF, ouverture, SLRM, VAT…\n"
         "(optionnel : repli GDAL pour l'ombrage et la pente)"),
     Dep("scipy",      "scipy",      None,   False,
         "Lissage du VAT (optionnel)"),
     Dep("matplotlib", "matplotlib", None,   False,
-        "Graphiques PNG des profils (optionnel)"),
+        "Aperçu et figure de la coupe géologique (optionnel)"),
 ]
 
 

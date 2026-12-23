@@ -30,7 +30,7 @@ les noms de fichiers produits par Therion ; il en faut au moins un, plan ou mod�
 | `shots3d.shp` | visées | non |
 | `walls3d.shp` | maillage des parois | non |
 
-### Marche à suivre (onglet 🗺 Import Therion)
+### Marche à suivre (Base → Import Therion)
 
 1. **Dossier SHP Therion** : le dossier d'export.
 2. **Dossier sortie GPKG** : vide = sous-dossier `GPKG/` à côté de l'export.

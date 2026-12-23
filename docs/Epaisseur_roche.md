@@ -25,7 +25,7 @@ Les deux couches peuvent être dans des systèmes de coordonnées différents : 
 points sont reprojetés vers celui du MNT avant l'échantillonnage, et la reprojection
 est signalée dans le journal.
 
-### Marche à suivre (onglet 🗻 Épaisseur roche)
+### Marche à suivre (Avancé → Épaisseur de roche)
 
 1. **MNT (surface topographique)** : le raster d'élévation.
 2. **Couche cavité** : la couche 3D.

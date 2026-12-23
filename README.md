@@ -1,6 +1,6 @@
 # SpeleoTools — Plugin QGIS pour la Spéléologie
 
-Plugin QGIS complet pour l'analyse, la visualisation et la cartographie de données spéléologiques. SpeleoTools intègre des outils avancés pour l'import de données Therion, l'analyse de MNT, le calcul d'épaisseur de roche et la détection de dolines.
+Plugin QGIS complet pour l'analyse, la visualisation et la cartographie de données spéléologiques. SpeleoTools intègre des outils avancés pour l'import de données Therion, l'analyse de MNT, le calcul d'épaisseur de roche et la prospection.
 
 ## 📋 Table des matières
 
@@ -13,9 +13,7 @@ Plugin QGIS complet pour l'analyse, la visualisation et la cartographie de donn�
   - [Therion](#therion)
   - [Import Therion](#import-therion-1)
   - [Épaisseur de roche](#épaisseur-de-roche-1)
-  - [Profils topographiques](#profils-topographiques-1)
   - [Analyse MNT](#analyse-mnt-prospection)
-  - [Détection de dolines](#détection-de-dolines-1)
   - [Topo ancienne](#topo-ancienne)
   - [Coupe géologique](#coupe-géologique-1)
 - [Structure du projet](#structure-du-projet)
@@ -35,8 +33,8 @@ effectué (formules, paramètres, algorithmes appelés).
 
 - [Notice générale](docs/Notice.md) — installation, conventions, où est le code
 - [Onglet Therion](docs/Therion.md) et [toutes les options du thconfig](docs/Options_thconfig.md)
-- [Import Therion](docs/Import_Therion.md) · [Épaisseur de roche](docs/Epaisseur_roche.md) · [Profils](docs/Profils.md)
-- [Visualisations MNT](docs/Visualisations_MNT.md) · [Dolines](docs/Dolines.md)
+- [Import Therion](docs/Import_Therion.md) · [Épaisseur de roche](docs/Epaisseur_roche.md)
+- [Visualisations MNT](docs/Visualisations_MNT.md)
 - [Topo ancienne](docs/Topo_ancienne.md) et son [guide de calage](docs/Calage.md)
 - [Prospection karstique](docs/Prospection.md) sur MNT et [sur nuage de points](docs/Prospection_nuage.md)
 - [Coupe géologique](docs/Coupe_geologique.md) · [Coupe de cavité](docs/Coupe_speleo.md) · [Réorienter un dessin](docs/Reorienter.md)
@@ -51,11 +49,30 @@ effectué (formules, paramètres, algorithmes appelés).
 - ✅ **Therion depuis QGIS** : créer un projet depuis un `.th`, régler le thconfig, compiler, comprendre les erreurs, charger plan, 3D et coupe
 - ✅ **Coupe + terrain** : le profil du sol au-dessus de la coupe développée ou projetée
 - ✅ **Import Therion facilité** : conversion automatique SHP → GPKG avec styles
-- ✅ **Calculs 3D avancés** : épaisseur de roche, profils topographiques
+- ✅ **Épaisseur de roche** au-dessus de la cavité
 - ✅ **Analyse MNT** : hillshade, SVF, VAT pour la prospection
-- ✅ **Détection de dolines** : identification automatique des dépressions
+- ✅ **Prospection** : cuvettes du MNT et trous du nuage LiDAR, classés
 - ✅ **Coupe géologique** : coupe verticale le long d'un tracé, contacts orientés automatiquement
 - ✅ **Topographies anciennes** : calage plan + coupe, retracé de la polygonale, reconstruction 3D
+
+## La fenêtre
+
+![La fenêtre de SpeleoTools](docs/images/fenetre.png)
+
+Les outils sont rangés en trois familles, dans le menu de gauche comme dans la boîte à
+outils de traitement :
+
+| Famille | Outils |
+| --- | --- |
+| **Base** | Traitement MNT, Import Therion, Topo ancienne (avec Réorienter un dessin) |
+| **Avancé** | Therion dans QGIS, Coupe de cavité, Épaisseur de roche |
+| **En développement** | Prospection sur MNT, Prospection sur LiDAR, Coupe géologique |
+
+Un clic sur le nom d'une famille l'ouvre ou la referme. La fenêtre rouvre là où vous
+l'avez laissée. Le MNT choisi dans un outil l'est dans tous.
+
+« En développement » veut dire : utilisable, mais les réglages et les résultats peuvent
+encore changer, et sont à vérifier.
 
 ## Fonctionnalités
 
@@ -81,64 +98,6 @@ basé sur le script développé par Xavier Robert : https://github.com/robertxa/
   - `thickness` : épaisseur calculée (m)
   - `fid_src` : identifiant source
 
-### 📊 Profils topographiques
-
-Deux modes de génération de profils altimétriques. Dans les deux cas : X = distance le long du profil (m), Y = altitude extraite du MNT (m). Les couches vecteur d'entrée sont automatiquement reprojetées dans le CRS du MNT.
-
-#### Mode 1 — Profil projeté
-
-Coupe verticale selon un angle de projection α défini dans Therion.
-
-**Paramètres :**
-- **MNT** : raster d'élévation source
-- **Couche d'emprise** : polygone ou ligne définissant la zone de la coupe — la ligne de coupe passe par le **barycentre réel** des géométries
-- **Angle α** : lu automatiquement depuis un fichier `.thconfig` (`-projection [elevation XX]`) ou saisi manuellement
-- **Marge emprise (%)** : agrandit la zone de découpe du MNT autour de l'emprise
-- **Décalages X/Y** : shift des coordonnées pour définir une origine personnalisée
-
-**Principe géométrique :**
-- La ligne de coupe est tracée à **α + 90°** (perpendiculaire à la direction de projection Therion)
-- Elle passe par le barycentre des géométries de la couche d'emprise
-- Sa longueur couvre la diagonale complète de l'emprise agrandie de la marge
-
-**Options de sortie :**
-- ☑ **Sauvegarder la ligne de coupe** : exporte la ligne en GPKG et la charge dans QGIS pour vérification visuelle
-
-**Sorties :**
-```
-profil_projete_aXXdeg_NomMNT.csv       # X=distance, Y=altitude
-profil_projete_aXXdeg_NomMNT.gpkg      # Points profil sans CRS (coordonnées profil)
-profil_projete_aXXdeg_NomMNT.png       # Graphique (si matplotlib installé)
-ligne_coupe_aXXdeg_NomMNT_ligne.gpkg   # Ligne de coupe géoréférencée (optionnel)
-```
-
-#### Mode 2 — Profil développé
-
-Profil altimétrique développé le long d'une polyligne existante.
-
-**Paramètres :**
-- **MNT** : raster d'élévation source
-- **Couche polyligne** : tracé du profil (cheminement, coupe manuelle…)
-- **☑ Utiliser uniquement la sélection active** : si coché, seules les entités sélectionnées dans la couche sont utilisées. Si aucune sélection active, toutes les entités sont utilisées
-- **Espacement points (m)** : pas d'échantillonnage le long de la ligne
-- **☑ Interpoler les valeurs NoData** : comble les trous par interpolation linéaire
-- **Distance max interpolation** : limite la longueur des gaps comblés
-- **Décalages X/Y** : shift des coordonnées
-
-**Sorties :**
-```
-profil_dev[_sel]_NomLigne_NomMNT.csv     # X=distance cumulée, Y=altitude
-profil_dev[_sel]_NomLigne_NomMNT.gpkg    # Points profil sans CRS
-profil_dev[_sel]_NomLigne_NomMNT.png     # Graphique (si matplotlib installé)
-```
-> Le suffixe `_sel` est ajouté quand la sélection est utilisée.
-
-**Format GPKG profil (commun aux deux modes) :**
-
-Les GPKG de profil sont exportés **sans CRS** car leurs coordonnées sont des coordonnées de profil (X = distance, Y = altitude) et non des coordonnées géographiques. Ils sont destinés à être utilisés dans un logiciel de dessin ou de mise en page pour superposer la topographie souterraine.
-
-Attributs : `X_dist_m`, `Y_alt_m`, `pt_index`
-
 ### 🏔️ Analyse MNT
 
 **Produits dérivés pour la prospection spéléologique :**
@@ -146,18 +105,6 @@ Attributs : `X_dist_m`, `Y_alt_m`, `pt_index`
 - **Hillshade** : ombrage du relief (azimut et angle configurables)
 - **SVF (Sky View Factor)** : facteur de visibilité du ciel
 - **VAT (Variance Angular Threshold)** : variance angulaire micro-relief
-
-### 🕳️ Détection de dolines
-
-- Analyse automatique des dépressions fermées
-- Calcul morphométrique complet :
-  - Profondeur (m)
-  - Surface (m²)
-  - Périmètre (m)
-  - Circularité (0-1)
-  - Pente moyenne (°)
-- Filtrage par seuils configurables
-- Export vectoriel (polygones + points centraux)
 
 ### ⛰ Coupe géologique
 
@@ -220,9 +167,8 @@ Les outils existants qui reconstruisent une polygonale 3D à partir d'un plan et
 | --- | --- | --- |
 | [Therion](https://therion.speleo.sk) | Onglet Therion | Les autres onglets fonctionnent |
 | [rvt-py](https://pypi.org/project/rvt-py/) (`pip install rvt-py`) | SVF, ouverture, SLRM, VAT | Ombrage et pente restent disponibles via GDAL |
-| [SAGA](https://www.sigterritoires.fr/index.php/comment-integrer-saga-a-qgis-a-partir-de-la-version-3-30/) ou GRASS | Détection de dolines (comblement des dépressions) | Message explicite, le reste fonctionne |
 | scipy | Lissage du VAT | VAT non lissé |
-| matplotlib | Graphiques PNG des profils | CSV et GPKG produits quand même |
+| matplotlib | Aperçu et figure de la coupe géologique | Couches, SVG et GPKG produits quand même |
 
 Tout est optionnel sauf numpy, fourni avec QGIS. Les paquets Python s'installent par
 `Extensions → SpeleoTools → Vérifier les dépendances`.
@@ -238,12 +184,10 @@ s'exécutent en tâche de fond (barre de progression et bouton Annuler) :
 | --- | --- |
 | Épaisseur de roche | `speleotools:epaisseurroche` |
 | Visualisations MNT (prospection) | `speleotools:visualisationsmnt` |
-| Détection de dolines | `speleotools:dolines` |
 | Prospection karstique (candidats) | `speleotools:prospectionkarst` |
 | Prospection karstique sur nuage de points | `speleotools:prospectionnuage` |
 | Coupe de cavité (développée ou projetée) | `speleotools:coupecavite` |
 | Réorienter un dessin (plan ou coupe) | `speleotools:reorienter` |
-| Profil développé le long d'une polyligne | `speleotools:profildeveloppe` |
 | Draper une polyligne sur le MNT (3D) | `speleotools:drapagemnt` |
 
 ```python
@@ -273,7 +217,7 @@ Téléchargez le ZIP et décompressez-le.
 2. Régler les exports et la mise en page, puis **Compiler**.
 3. **Charger dans QGIS**, puis **Coupe + terrain…**.
 
-Trois niveaux (débutant, confirmé, expert) dosent ce qui s'affiche. Détails :
+La liste **Options** (essentielles, courantes, toutes) dose ce qui s'affiche. Détails :
 [prise en main rapide](docs/Prise_en_main.md) et [fiche complète](docs/Therion.md).
 
 ### Import Therion
@@ -383,12 +327,6 @@ Une couche de points avec :
 - `thickness` : épaisseur de roche (m)
 - `fid_src` : ID de l'entité source
 
-### Profils topographiques
-
-Voir la section [Profils topographiques](#-profils-topographiques) dans les fonctionnalités pour le détail complet des paramètres et sorties.
-
-**Dossier de sortie commun** : sélectionnez un dossier via le bouton 📂. Si laissé vide, les fichiers sont écrits dans le dossier temporaire système.
-
 ### Analyse MNT (Prospection)
 
 Génère des produits dérivés pour faciliter la détection d'indices karstiques.
@@ -433,50 +371,6 @@ Outputs/
 - **SVF** : zones sombres = dépressions potentielles (dolines)
 - **VAT** : variations micro-topographiques
 - **Hillshade + VAT** : meilleur contraste pour prospection
-
-### Détection de dolines
-
-Identifie automatiquement les dépressions fermées.
-
-**1. Sélectionner le MNT**
-
-**2. Dossier de sortie**
-
-**3. Paramètres de détection**
-
-- **Profondeur min** : 2m (défaut)
-- **Surface min** : 100m² (défaut)
-- **Circularité min** : 0.3 (défaut, 0=linéaire, 1=cercle)
-
-**4. Lancer la détection**
-
-Cliquez sur **"Détecter dolines"**
-
-**Algorithme :**
-
-1. Remplissage des dépressions (`Fill Sinks`)
-2. Soustraction : MNT rempli - MNT original = profondeur
-3. Vectorisation des dépressions
-4. Calcul des attributs morphométriques
-5. Filtrage par seuils
-
-**Résultat :**
-
-- `dolines_polygones.gpkg` : contours des dolines
-- `dolines_points.gpkg` : points centraux
-
-**Attributs :**
-
-- `profondeur` : profondeur max (m)
-- `surface` : aire (m²)
-- `perimetre` : périmètre (m)
-- `circularite` : 4π × surface / périmètre² (0-1)
-- `pente_moy` : pente moyenne (°)
-
-**Symbologie automatique :**
-
-- Taille proportionnelle à la profondeur
-- Couleur selon la circularité
 
 ### Topo ancienne
 
@@ -585,9 +479,7 @@ SpeleoTools/
 │   ├── Options_thconfig.md      # Produite par therion_options.py
 │   ├── Import_Therion.md
 │   ├── Epaisseur_roche.md
-│   ├── Profils.md
 │   ├── Visualisations_MNT.md
-│   ├── Dolines.md
 │   ├── Prospection.md, Prospection_nuage.md
 │   ├── Coupe_speleo.md, Reorienter.md, Coupe_geologique.md
 │   ├── Topo_ancienne.md
@@ -597,6 +489,7 @@ SpeleoTools/
 ├── therion_core.py              # Therion : thconfig, projets, journal (sans QGIS)
 ├── therion_options.py           # Catalogue des options du thconfig
 ├── therion_tab.py               # Onglet Therion
+├── interface.py                 # Fenêtre : familles d'outils, présentation, habitudes
 ├── gabarits_therion/            # Modèles de projet Therion
 ├── speleo_compat.py             # Compatibilité QGIS 3/4 (QVariant ↔ QMetaType)
 ├── speleo_provider.py           # Algorithmes Processing

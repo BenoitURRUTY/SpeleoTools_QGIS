@@ -105,7 +105,7 @@ provider = SpeleoToolsProvider()
 QgsApplication.processingRegistry().addProvider(provider)
 algs = sorted(a.id() for a in provider.algorithms())
 print("Algorithmes :", algs)
-assert len(algs) == 9, algs
+assert len(algs) == 7, algs
 for attendu in ("speleotools:prospectionnuage", "speleotools:coupecavite",
                 "speleotools:reorienter"):
     assert attendu in algs, (attendu, algs)
@@ -140,22 +140,13 @@ assert (n_dedup, n_brut) == (2, 3), (n_dedup, n_brut)
 print("✔ dédoublonnage à 10 cm")
 
 # ══════════════════════════════════════════════════════════════════════
-#  2) Profil développé et drapage
+#  2) Drapage
 # ══════════════════════════════════════════════════════════════════════
 line = QgsVectorLayer("LineString?crs=EPSG:2154", "ligne", "memory")
 g = QgsFeature()
 g.setGeometry(QgsGeometry.fromWkt("LineString(%f %f, %f %f)" % (X0 + 10, Y0 + 10, X0 + 110, Y0 + 10)))
 line.dataProvider().addFeatures([g])
 line.updateExtents()
-
-csv_path = os.path.join(WORK, "profil.csv")
-processing.run("speleotools:profildeveloppe",
-               {"DEM": dem, "LIGNE": line, "PAS": 5.0, "INTERP": True, "CSV": csv_path})
-rows = open(csv_path, encoding="utf-8").read().strip().split("\n")
-assert rows[0].lstrip("\ufeff") == "X_distance_m,Y_altitude_m" and len(rows) == 22, len(rows)
-d_last, z_last = rows[-1].split(",")
-assert abs(float(d_last) - 100.0) < 1e-6 and abs(float(z_last) - dem_z(X0 + 110)) < 0.02
-print("✔ profil développé (CSV) :", len(rows) - 1, "points")
 
 drape = processing.run("speleotools:drapagemnt",
                        {"DEM": dem, "LIGNE": line, "PAS": 10.0,
@@ -165,20 +156,6 @@ geom = next(drape.getFeatures()).geometry().constGet()
 zs = [p.z() for p in geom.vertices()]
 assert abs(zs[0] - dem_z(X0 + 10)) < 0.02 and abs(zs[-1] - dem_z(X0 + 110)) < 0.02
 print("✔ drapage 3D sur le MNT")
-
-# ══════════════════════════════════════════════════════════════════════
-#  3) Dolines : message explicite quand aucun algorithme de comblement
-# ══════════════════════════════════════════════════════════════════════
-alg_fill = su.fill_sinks_algorithm()
-if alg_fill is None:
-    try:
-        processing.run("speleotools:dolines",
-                       {"DEM": dem, "POLYGONES": "TEMPORARY_OUTPUT"})
-    except Exception as e:
-        assert "SAGA" in str(e) or "comblement" in str(e), str(e)
-        print("✔ dolines : message clair en l'absence de SAGA/GRASS")
-else:
-    print("… SAGA/GRASS présent (%s), test du message ignoré" % alg_fill)
 
 # ══════════════════════════════════════════════════════════════════════
 #  4) Import Therion sans geopandas

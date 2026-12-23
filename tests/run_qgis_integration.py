@@ -42,7 +42,7 @@ canvas = iface.mapCanvas()
 canvas.setDestinationCrs(QgsProject.instance().crs())
 tabs = [dlg.tabWidget.tabText(i) for i in range(dlg.tabWidget.count())]
 print("Onglets :", tabs)
-assert "📜 Topo ancienne" in tabs
+assert "Topo ancienne" in tabs
 
 dlg.editTaName.setText("Grotte test")
 dlg.editTaOutDir.setText(os.path.join(WORK, "out"))

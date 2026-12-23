@@ -1,9 +1,9 @@
 ---
-title: Onglet Therion
+title: Therion dans QGIS
 nav_order: 2
 ---
 
-# Onglet Therion
+# Therion dans QGIS
 
 Crée un projet Therion depuis un relevé, règle le thconfig, compile, explique les
 erreurs et charge le résultat, sans quitter QGIS. Le dessin des scraps se fait toujours
@@ -13,16 +13,16 @@ Pour commencer vite, voir la [prise en main rapide](Prise_en_main.md).
 
 ## Notice d'utilisation
 
-### Les niveaux
+### Les options affichées
 
-| Niveau | Pages visibles | Options proposées d'emblée |
+| Options | Pages visibles | Options proposées d'emblée |
 | --- | --- | --- |
-| **Débutant** | Exports, Mise en page | les essentielles |
-| **Confirmé** | + Données | + les courantes |
-| **Expert** | + Texte | toutes |
+| **Essentielles** | Exports, Mise en page | les essentielles |
+| **Courantes** | + Données | + les courantes |
+| **Toutes** | + Texte | toutes |
 
-Le niveau ne change que l'affichage. Il est retenu d'une fois sur l'autre, et la
-recherche d'options trouve toujours tout, quel que soit le niveau.
+Ce choix, en haut à droite, ne change que l'affichage. Il est retenu d'une fois sur
+l'autre, et la recherche d'options trouve toujours tout.
 
 ### Nouveau projet
 
@@ -50,7 +50,7 @@ Ma_Cavite/
 - Un dossier existant et non vide est refusé : rien n'est jamais écrasé.
 - Sans `.th`, le projet est créé avec un relevé vide à remplir.
 
-**Vos propres gabarits** (niveau Confirmé) : indiquez votre dossier `Templates`. Il doit
+**Vos propres gabarits** (options courantes) : indiquez votre dossier `Templates`. Il doit
 contenir `CAVENAME.thconfig` ; tous les autres fichiers sont copiés, et `<CAVENAME>`,
 `<CAVENAME-BIS>`, `<CAVENAME-LABEL>` sont remplacés dans les noms et les textes. Ce sont
 les conventions de
@@ -68,7 +68,7 @@ place ; changer le format change aussi l'extension.
 - **Ajouter** : des exports tout prêts.
 - **Préparer pour QGIS** : ajoute ce qui manque pour charger plan, modèle 3D et coupe,
   avec le fond XVI de la coupe qui porte la polygonale non dessinée.
-- **Options…** (Confirmé) : antennes dans le modèle 3D, réglage propre à un export…
+- **Options…** (options courantes) : antennes dans le modèle 3D, réglage propre à un export…
 
 ### Page Mise en page
 

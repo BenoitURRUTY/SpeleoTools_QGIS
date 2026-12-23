@@ -5,31 +5,44 @@ nav_order: 0
 
 # SpeleoTools
 
-**Plugin QGIS pour la spéléologie** — projets Therion de A à Z, épaisseur de roche, profils
-topographiques, prospection sur MNT LiDAR, détection de dolines et numérisation de
+**Plugin QGIS pour la spéléologie** — projets Therion de A à Z, épaisseur de roche, coupes
+de cavité avec le terrain, prospection sur MNT et nuage LiDAR, numérisation de
 topographies anciennes (plan + coupe → polygonale 3D).
 
 [Télécharger la dernière version](https://github.com/BenoitURRUTY/SpeleoTools_QGIS/releases/latest){: .btn }
 [Prise en main rapide](Prise_en_main.md){: .btn }
 [Code source](https://github.com/BenoitURRUTY/SpeleoTools_QGIS){: .btn }
 
+![La fenêtre de SpeleoTools](images/fenetre.png)
+
 ## Ce que fait le plugin
+
+### Base
+
+| Outil | En deux mots |
+| --- | --- |
+| [Visualisations MNT](Visualisations_MNT.md) | ombrage, SVF, ouverture, SLRM, VAT pour la prospection |
+| [Import Therion](Import_Therion.md) | shapefiles Therion → GeoPackages découpés, stylés, groupés |
+| [Topo ancienne](Topo_ancienne.md) | reconstruire une polygonale 3D depuis un plan et une coupe papier, puis [réorienter](Reorienter.md) le dessin |
+
+### Avancé
 
 | Outil | En deux mots |
 | --- | --- |
 | [Therion](Therion.md) | créer un projet depuis un `.th`, régler le [thconfig](Options_thconfig.md), compiler, charger, contrôler les boucles |
-| [Import Therion](Import_Therion.md) | shapefiles Therion → GeoPackages découpés, stylés, groupés |
 | [Épaisseur de roche](Epaisseur_roche.md) | distance verticale entre la cavité et la surface |
-| [Profils topographiques](Profils.md) | ligne de sol projetée ou développée, prête à superposer à une coupe |
-| [Visualisations MNT](Visualisations_MNT.md) | ombrage, SVF, ouverture, SLRM, VAT pour la prospection |
-| [Détection de dolines](Dolines.md) | dépressions fermées, emprises et profondeurs |
+| [Coupe de cavité](Coupe_speleo.md) | coupe développée ou projetée, avec le profil du terrain au-dessus |
+
+### En développement
+
+| Outil | En deux mots |
+| --- | --- |
 | [Prospection karstique](Prospection.md) | cuvettes typées, bassins d'alimentation, candidats classés |
 | [Prospection sur nuage de points](Prospection_nuage.md) | trous du semis LiDAR, ouvertures plus petites que la maille d'un MNT |
-| [Coupe de cavité](Coupe_speleo.md) | coupe développée ou projetée, avec le profil du terrain au-dessus |
-| [Réorienter un dessin](Reorienter.md) | tourner ou retourner un plan, une coupe |
 | [Coupe géologique](Coupe_geologique.md) | coupe verticale le long d'un tracé, contacts orientés, plis, chevauchements, série propagée, cavités 3D projetées |
-| [Topo ancienne](Topo_ancienne.md) | reconstruire une polygonale 3D depuis un plan et une coupe papier |
-| [Boîte à outils Processing](Processing.md) | les mêmes traitements en lot, en modèle ou en ligne de commande |
+
+Tous les traitements existent aussi dans la [boîte à outils Processing](Processing.md) : en
+lot, en modèle ou en ligne de commande.
 
 Chaque fiche comporte une **notice d'utilisation** et une partie **méthode** qui
 détaille le calcul réellement effectué : formules, valeurs par défaut, algorithmes
@@ -58,8 +71,8 @@ image raster ou WMS.
 3. Le plugin apparaît dans la barre d'outils et dans le menu `Extensions`, et ajoute un
    groupe **SpeleoTools** à la boîte à outils de traitement.
 
-QGIS 3.22 ou plus récent suffit. Therion n'est nécessaire que pour son onglet. rvt-py, SAGA ou GRASS, scipy et matplotlib ne servent
-qu'à certaines fonctions et restent optionnels — voir la
+QGIS 3.22 ou plus récent suffit. Therion n'est nécessaire que pour son onglet. rvt-py, scipy et matplotlib
+ne servent qu'à certaines fonctions et restent optionnels — voir la
 [notice générale](Notice.md).
 
 ## Numériser une topographie ancienne

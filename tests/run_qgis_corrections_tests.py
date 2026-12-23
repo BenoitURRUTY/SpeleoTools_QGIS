@@ -66,39 +66,8 @@ assert [round(t[3], 1) for t in su.iter_thickness_points(dem, puits)] == [10.0]
 print("✔ épaisseur : le toit du puits (10 m) et non son fond (150 m), "
       "visée de surface écartée")
 
-# ── profil développé et sélection ───────────────────────────────────
 dlg = st.SpeleoToolsDialog(None, iface=get_iface())
 projet.addMapLayer(dem)
-traces = QgsVectorLayer("LineString?crs=EPSG:4326", "traces", "memory")
-t = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:2154"),
-                           QgsCoordinateReferenceSystem("EPSG:4326"), projet)
-for k in range(3):
-    f = QgsFeature()
-    g = QgsGeometry.fromWkt("LineString(%d 6500010, %d 6500050)"
-                            % (900010 + 60 * k, 900010 + 60 * k))
-    g.transform(t)
-    f.setGeometry(g)
-    traces.dataProvider().addFeatures([f])
-projet.addMapLayer(traces)
-ids = sorted(f.id() for f in traces.getFeatures())
-
-
-def profil(selection, case):
-    traces.selectByIds(selection)
-    for combo, couche in ((dlg.comboDEM2, dem), (dlg.comboProfileLayer, traces)):
-        combo.setCurrentIndex(combo.findData(couche.id()))
-    dlg.chkUseSelection.setChecked(case)
-    dlg.editProfileOutputDir.setText(W)
-    recu = {}
-    dlg._export_profile_csv_png = lambda d, e, *a, **k: (
-        recu.update(e=e), ("c", None, None))[1]
-    dlg.run_developed_profile()
-    return sorted({int(round(z - 1000)) for z in recu["e"]})
-
-
-assert profil([ids[1]], False) == [10, 70, 130]
-assert profil([ids[1]], True) == [70]
-print("✔ profil développé : la sélection ne compte que si la case est cochée")
 
 # ── listes de couches ───────────────────────────────────────────────
 n = dlg.comboDEM.count()

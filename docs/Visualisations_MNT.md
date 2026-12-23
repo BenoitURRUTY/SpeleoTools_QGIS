@@ -17,10 +17,11 @@ Un MNT (modèle numérique de **terrain**, sol nu — pas un MNS). Les visualisa
 prospection n'ont d'intérêt qu'en haute résolution : 1 m ou mieux. En France, les
 dalles LiDAR HD de l'IGN conviennent.
 
-### Marche à suivre (onglet 🌄 Traitement MNT)
+### Marche à suivre (Base → Traitement MNT)
 
 1. **MNT** et **dossier de sortie**.
-2. Cocher les produits voulus et régler leurs paramètres :
+2. Cocher les images voulues. Les trois conseillées le sont déjà : ombrage
+   multidirectionnel, SVF et VAT. **Réglages** donne accès à leurs paramètres :
    - **Ombrage** : azimut (315° par défaut) et élévation du soleil (35°) ;
    - **Ombrage multidirectionnel** : nombre de directions (16) ;
    - **Pente** : unités (degrés, pourcent, radians) ;

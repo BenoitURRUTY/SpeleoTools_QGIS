@@ -10,6 +10,23 @@ une **notice d'utilisation** (ce qu'il faut fournir, où cliquer, ce qui sort) e
 partie **méthode** qui détaille le calcul réellement effectué — formules, valeurs par
 défaut, algorithmes appelés — pour qu'aucun résultat ne sorte d'une boîte noire.
 
+## La fenêtre
+
+![La fenêtre de SpeleoTools](images/fenetre.png)
+
+À gauche, les outils, en trois familles : **Base**, **Avancé**, **En développement**. Un
+clic sur le nom d'une famille l'ouvre ou la referme ; seule Base est ouverte au premier
+lancement. À droite, l'outil choisi :
+
+- **Notice**, en haut, ouvre sa fiche dans le navigateur ;
+- les lignes qui commencent par ▸ cachent des réglages que l'on change rarement ;
+- le bouton d'action reste en bas, toujours visible ;
+- **Journal** montre la dernière ligne et s'ouvre de lui-même en cas d'erreur.
+
+Le MNT choisi dans un outil l'est dans tous. Tant que vous n'avez rien choisi, le plugin
+propose le raster dont le nom ressemble à un MNT ; les photos aériennes et les flux
+d'images ne sont pas proposés.
+
 ## Les fiches
 
 | Outil | Fiche |
@@ -19,9 +36,7 @@ défaut, algorithmes appelés — pour qu'aucun résultat ne sorte d'une boîte 
 | — toutes les options du thconfig | [Options_thconfig.md](Options_thconfig.md) |
 | Import des exports Therion | [Import_Therion.md](Import_Therion.md) |
 | Épaisseur de roche | [Epaisseur_roche.md](Epaisseur_roche.md) |
-| Profils topographiques (projeté, développé) | [Profils.md](Profils.md) |
 | Visualisations MNT (prospection) | [Visualisations_MNT.md](Visualisations_MNT.md) |
-| Détection de dolines | [Dolines.md](Dolines.md) |
 | Prospection karstique | [Prospection.md](Prospection.md) |
 | Prospection sur nuage de points | [Prospection_nuage.md](Prospection_nuage.md) |
 | Coupe de cavité, avec le terrain | [Coupe_speleo.md](Coupe_speleo.md) |
@@ -45,9 +60,8 @@ optionnels et s'installent par `Extensions → SpeleoTools → Vérifier les dé
 | --- | --- | --- |
 | [Therion](https://therion.speleo.sk) | onglet Therion | les autres onglets fonctionnent |
 | rvt-py | SVF, ouverture, SLRM, VAT | ombrage et pente restent calculés par GDAL |
-| SAGA ou GRASS | comblement des dépressions (dolines) | message explicite, le reste fonctionne |
 | scipy | lissage du VAT | VAT non lissé |
-| matplotlib | graphiques PNG des profils | CSV et GPKG produits quand même |
+| matplotlib | aperçu et figure de la coupe géologique | couches, SVG et GPKG produits quand même |
 
 L'installation se fait dans l'interpréteur Python de QGIS
 (`python -m pip install <paquet>`), ce qui peut demander de redémarrer QGIS.
@@ -56,7 +70,7 @@ L'installation se fait dans l'interpréteur Python de QGIS
 
 **Systèmes de coordonnées.** Le plugin travaille dans le SCR du projet et reprojette
 ce qui doit l'être : la couche cavité vers le MNT pour l'épaisseur, la polyligne vers
-le MNT pour les profils, la couche de référence vers le projet pour la comparaison.
+le MNT pour le drapage, la couche de référence vers le projet pour la comparaison.
 Les reprojections sont écrites dans le journal. Un MNT en coordonnées géographiques
 (degrés) reste déconseillé : les distances horizontales n'y sont pas métriques.
 
@@ -96,7 +110,7 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 
 | Fichier | Contenu |
 | --- | --- |
-| `speleo_tools.py` | fenêtre à onglets, enchaînement des traitements, profils, import Therion |
+| `speleo_tools.py` | fenêtre à onglets, enchaînement des traitements, import Therion |
 | `therion_core.py` | thconfig, projets, longueurs, journal de Therion (sans QGIS) |
 | `therion_options.py` | catalogue des options du thconfig, d'où vient la fiche |
 | `therion_tab.py` | onglet Therion |
@@ -104,7 +118,7 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | `coupe_speleo_core.py`, `coupe_speleo_qgis.py` | coupe de cavité : calcul, puis couches |
 | `karst_nuage.py`, `karst_nuage_qgis.py` | prospection sur nuage : calcul, puis lecture et couches |
 | `dessin_reorienter.py` | rotation et miroir d'un dessin |
-| `speleo_utils.py` | calculs sans interface : épaisseur, échantillonnage, visualisations MNT, dolines |
+| `speleo_utils.py` | calculs sans interface : épaisseur, échantillonnage, visualisations MNT, drapage |
 | `karst_core.py` | calculs de la prospection karstique (sans QGIS, donc testables seuls) |
 | `karst_prospection.py` | prospection karstique : lecture du MNT, écriture des couches |
 | `coupe_geol_core.py` | calculs de la coupe géologique (sans QGIS, donc testables seuls) |

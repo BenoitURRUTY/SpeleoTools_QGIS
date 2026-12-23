@@ -30,7 +30,8 @@ dépressions est calculé en interne. Le MNT doit être dans un système métriq
 un MNT en degrés est refusé, avec le motif.
 
 L'outil s'appelle depuis la boîte à outils Processing :
-`SpeleoTools → MNT → Prospection karstique (candidats)`. Il fonctionne donc
+`SpeleoTools → 3. En développement → Prospection karstique (candidats)`, ou
+depuis la page **Prospection sur MNT** du plugin. Il fonctionne donc
 aussi en traitement par lot, dans un modèle graphique et en ligne de commande.
 
 ### Les paramètres

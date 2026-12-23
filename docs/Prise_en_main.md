@@ -15,10 +15,11 @@ secteur.
 ## 0. Installer le plugin
 
 Dans QGIS : `Extensions → Installer/Gérer les extensions → Installer depuis un ZIP`,
-choisir le fichier `SpeleoTools_1.8.3.zip`, puis cliquer sur l'icône SpeleoTools de la
-barre d'outils. La fenêtre s'ouvre sur l'onglet **Therion**.
+choisir le fichier `SpeleoTools_1.9.zip`, puis cliquer sur l'icône SpeleoTools de la
+barre d'outils. Dans le menu de gauche, ouvrez
+**Avancé**, puis **Therion dans QGIS**.
 
-Laissez le **Niveau** sur *Débutant* : seul l'essentiel s'affiche.
+Laissez **Options** sur *Essentielles*, en haut à droite.
 
 ## 1. Créer le projet
 
@@ -78,7 +79,7 @@ Pour autre chose, **Ajouter une option…** et tapez un mot : *couleur*, *nord*,
 
 ## 6. Dessiner
 
-1. Passez le **Niveau** sur *Confirmé*.
+1. Passez **Options** sur *Courantes*.
 2. Page **Données** → **Créer les scraps** : les stations sont placées, prêtes à
    habiller.
 3. Dessinez dans xtherion les fichiers `-plan.th2` et `-coupe.th2` du dossier `Data`.
@@ -102,5 +103,5 @@ Pour autre chose, **Ajouter une option…** et tapez un mot : *couleur*, *nord*,
   gabarits, compiler tout un dossier
 - [Toutes les options du thconfig](Options_thconfig.md)
 - [La coupe de cavité](Coupe_speleo.md) et ce qu'elle veut dire
-- [Les autres outils du plugin](Notice.md) : épaisseur de roche, dolines, prospection,
+- [Les autres outils du plugin](Notice.md) : épaisseur de roche, prospection,
   topographies anciennes, coupe géologique

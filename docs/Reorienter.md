@@ -23,7 +23,8 @@ les documents anciens.
 
 ## Notice d'utilisation
 
-`SpeleoTools → Coupes → Réorienter un dessin (plan ou coupe)`
+Page **Topo ancienne**, bouton **Réorienter un dessin…** en bas de la fenêtre. Ou dans la boîte à outils :
+`SpeleoTools → 1. Base → Réorienter un dessin (plan ou coupe)`
 
 ### Les paramètres
 

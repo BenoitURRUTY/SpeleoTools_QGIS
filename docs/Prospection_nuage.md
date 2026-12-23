@@ -70,7 +70,7 @@ livré avec les installateurs officiels. Le nuage doit être dans un système
 métrique — un nuage en degrés est refusé, avec le motif.
 
 L'outil s'appelle depuis la boîte à outils Processing :
-`SpeleoTools → MNT → Prospection karstique sur nuage de points`.
+`SpeleoTools → 3. En développement → Prospection karstique sur nuage de points`.
 
 ### Les paramètres
 

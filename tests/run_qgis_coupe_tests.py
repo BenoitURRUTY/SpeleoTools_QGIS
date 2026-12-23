@@ -114,7 +114,7 @@ feat_trace = next(trace.getFeatures())
 # ── dialogue ──────────────────────────────────────────────────────────
 dlg = SpeleoToolsDialog(None, iface=iface)
 onglets = [dlg.tabWidget.tabText(i) for i in range(dlg.tabWidget.count())]
-assert "⛰ Coupe géologique" in onglets, onglets
+assert "Coupe géologique" in onglets, onglets
 print("Onglets :", onglets)
 
 out_dir = os.path.join(WORK, "sortie")
