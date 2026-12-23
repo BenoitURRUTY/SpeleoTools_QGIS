@@ -78,6 +78,12 @@ CHAMPS_TERRAIN = [
     ("brin", TYPE_INT, 0), ("niveau", TYPE_STRING, 12),
     ("rayon_m", TYPE_DOUBLE, 0),
     ("exageration", TYPE_DOUBLE, 0), ("z_origine_m", TYPE_DOUBLE, 0),
+    ("trajet", TYPE_STRING, 12),
+]
+
+CHAMPS_BANDE = [
+    ("brin", TYPE_INT, 0), ("rayon_m", TYPE_DOUBLE, 0),
+    ("exageration", TYPE_DOUBLE, 0), ("z_origine_m", TYPE_DOUBLE, 0),
 ]
 
 CHAMPS_LIAISON = [
@@ -105,6 +111,42 @@ def _champs(definition):
 
 def champs_galerie():
     return _champs(CHAMPS_GALERIE)
+
+
+def champs_bande():
+    return _champs(CHAMPS_BANDE)
+
+
+def bandes_de(terrain):
+    """Surfaces entre le sol le plus bas et le plus haut, trajet principal."""
+    champs = champs_bande()
+    paires, sorties = {}, []
+    for f in terrain:
+        if f["trajet"] == "principal":
+            points = [(p.x(), p.y()) for p in f.geometry().vertices()]
+            paires.setdefault((f["brin"], points[0][0]), {})[f["niveau"]] = (
+                f, points)
+    for paire in paires.values():
+        if "min" not in paire or "max" not in paire:
+            continue
+        f, bas = paire["min"]
+        haut = paire["max"][1]
+        # Une bande par pas : un puits ou un retour en arrière ne croise rien.
+        pas = [QgsGeometry.fromPolygonXY([[
+            QgsPointXY(*bas[k]), QgsPointXY(*bas[k + 1]),
+            QgsPointXY(*haut[k + 1]), QgsPointXY(*haut[k]),
+            QgsPointXY(*bas[k])]]) for k in range(len(bas) - 1)
+            if abs(bas[k + 1][0] - bas[k][0]) > 1e-6]
+        if not pas:
+            continue
+        g = QgsGeometry.unaryUnion(pas)
+        g.convertToMultiType()
+        b = QgsFeature(champs)
+        b.setGeometry(g)
+        b.setAttributes([f["brin"], f["rayon_m"], f["exageration"],
+                         f["z_origine_m"]])
+        sorties.append(b)
+    return sorties
 
 
 def champs_terrain():
@@ -583,16 +625,25 @@ def developpee(reseau, altitude=None, depart=None, rayon=15.0, n_couronne=12,
     if altitude is not None:
         profils = cs.profil_bande(resultat, altitude, rayon=rayon,
                                   n=n_couronne)
-        for brin, points in enumerate(profils):
-            if len(points) < 2:
-                continue
-            for niveau, rang in (("min", 1), ("mediane", 2), ("max", 3)):
-                f = QgsFeature(champs_t)
-                f.setGeometry(_ligne_coupe([(p[0], y(p[rang]))
-                                            for p in points]))
-                f.setAttributes([int(brin), niveau, float(rayon),
-                                 exageration, z_origine])
-                terrain.append(f)
+        # une chaîne à la fois : le profil saute ainsi les stations hors MNT
+        # sans décaler les suivantes
+        for trajet, chaines in zip(("principal", "autre"),
+                                   cs.trajets(resultat)):
+            for chaine in chaines:
+                for points in cs.profil_bande(resultat, altitude, rayon=rayon,
+                                              n=n_couronne, chaines=[chaine]):
+                    if len(points) < 2:
+                        continue
+                    brin = min(resultat["instances"][k]["brin"]
+                               for k in chaine[1:])
+                    for niveau, rang in (("min", 1), ("mediane", 2),
+                                         ("max", 3)):
+                        f = QgsFeature(champs_t)
+                        f.setGeometry(_ligne_coupe([(p[0], y(p[rang]))
+                                                    for p in points]))
+                        f.setAttributes([int(brin), niveau, float(rayon),
+                                         exageration, z_origine, trajet])
+                        terrain.append(f)
         _controler_entrees(reseau, altitude, rayon, dire)
         if profils:
             epaisseurs = [e for points in cs.epaisseurs(profils)
@@ -723,7 +774,8 @@ def projetee(reseau, trace, altitude=None, demi_largeur=None, pas_terrain=5.0,
         if len(points) >= 2:
             f = QgsFeature(champs_t)
             f.setGeometry(_ligne_coupe(points))
-            f.setAttributes([0, "mediane", 0.0, exageration, z_origine])
+            f.setAttributes([0, "mediane", 0.0, exageration, z_origine,
+                             "principal"])
             terrain.append(f)
         dire("Profil de terrain : %d point(s) sur %.0f m." % (len(points), total))
 
@@ -1052,7 +1104,7 @@ def projetee_therion(reseau, azimut, altitude=None, pas=5.0, exageration=1.0,
                 f = QgsFeature(champs_t)
                 f.setGeometry(_ligne_coupe(points))
                 f.setAttributes([0, niveau, round(0.5 * (max(ps) - min(ps)), 1),
-                                 exageration, z_origine])
+                                 exageration, z_origine, "principal"])
                 terrain.append(f)
 
     milieu = 0.5 * (min(ps) + max(ps))

@@ -498,6 +498,7 @@ SpeleoTools/
 ├── dessin_reorienter.py         # Réorientation d'un dessin : liaison QGIS
 ├── coupe_speleo_core.py         # Coupe de cavité : calculs (sans QGIS, testable)
 ├── coupe_speleo_qgis.py         # Coupe de cavité : liaison QGIS
+├── coupe_speleo_style.py        # Coupe de cavité : habillage des couches
 ├── karst_nuage.py               # Nuage de points : calculs (sans QGIS, testable)
 ├── karst_nuage_qgis.py          # Nuage de points : liaison QGIS
 ├── coupe_geol_core.py           # Coupe géologique : calculs (sans QGIS, testable)

@@ -115,7 +115,7 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | `therion_options.py` | catalogue des options du thconfig, d'où vient la fiche |
 | `therion_tab.py` | onglet Therion |
 | `gabarits_therion/` | modèles de projet |
-| `coupe_speleo_core.py`, `coupe_speleo_qgis.py` | coupe de cavité : calcul, puis couches |
+| `coupe_speleo_core.py`, `coupe_speleo_qgis.py`, `coupe_speleo_style.py` | coupe de cavité : calcul, couches, habillage |
 | `karst_nuage.py`, `karst_nuage_qgis.py` | prospection sur nuage : calcul, puis lecture et couches |
 | `topo_image.py` | rotation d'un scan : calcul et fenêtre |
 | `dessin_reorienter.py` | rotation et miroir d'un dessin |

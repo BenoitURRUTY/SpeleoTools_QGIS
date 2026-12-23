@@ -133,6 +133,18 @@ assert ordre.index("Traitement MNT") > 0
 print("✔ empilement : points et lignes sur le contour, images du MNT "
       "au-dessus du MNT et sous la cavité")
 
+# ── VAT : un pixel vide ne vide pas l'image ─────────────────────────
+import numpy as np
+image = np.arange(400.0).reshape(20, 20)
+plein = su._lisser(image, 5)
+image[3, 4] = np.nan
+lisse = su._lisser(image, 5)
+assert np.isnan(lisse).sum() == 1 and np.isnan(lisse[3, 4])
+loin = np.ones(image.shape, bool)
+loin[:6, :7] = False
+assert np.allclose(lisse[loin], plein[loin])
+print("✔ VAT : un pixel vide du MNT reste un pixel vide, pas une image blanche")
+
 # ── visualisations sans couche cachée ───────────────────────────────
 n = len(projet.mapLayers())
 processing.run("speleotools:visualisationsmnt",

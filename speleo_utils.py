@@ -815,6 +815,24 @@ def slrm(dem_layer, out_path=None, radius_cell=20, zfactor=1.0,
 
 
 # ── VAT ──────────────────────────────────────────────────────────────
+def _lisser(image, fenetre):
+    """Moyenne glissante qui ignore les pixels vides.
+
+    Le filtre de scipy est une somme courante : un seul pixel vide y contamine
+    toute la fin de la ligne puis de la colonne, et l'image sort blanche.
+    """
+    import numpy as np
+    from scipy.ndimage import uniform_filter
+    vides = np.isnan(image)
+    if not vides.any():
+        return uniform_filter(image, size=fenetre)
+    somme = uniform_filter(np.where(vides, 0.0, image), size=fenetre)
+    poids = uniform_filter((~vides).astype(float), size=fenetre)
+    lisse = somme / np.maximum(poids, 1e-9)
+    lisse[vides] = np.nan
+    return lisse
+
+
 def VAT(dem_layer, out_path=None, context=None, type_terrain=0,
         vat_window=5, zfactor=1.0, feedback=None, addProject=True):
     """VAT via rvt.vis (SVF 50% + hillshade 25% + pente 25%).
@@ -861,8 +879,7 @@ def VAT(dem_layer, out_path=None, context=None, type_terrain=0,
 
             if vat_window and int(vat_window) > 1:
                 try:
-                    from scipy.ndimage import uniform_filter
-                    vat = uniform_filter(vat, size=int(vat_window))
+                    vat = _lisser(vat, int(vat_window))
                 except ImportError:
                     pass  # scipy absent : pas de lissage
 

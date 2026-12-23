@@ -499,6 +499,7 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
     CHAMP_VERS = "CHAMP_VERS"
     GALERIES = "GALERIES"
     TERRAIN = "TERRAIN"
+    BANDE = "BANDE"
     LIAISONS = "LIAISONS"
     STATIONS_OUT = "STATIONS_OUT"
 
@@ -617,6 +618,10 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
             self.TERRAIN, "Terrain (repère de la coupe)",
             QgsProcessing.TypeVectorLine))
         self.addParameter(QgsProcessingParameterFeatureSink(
+            self.BANDE, "Bande de terrain (sol le plus bas au plus haut)",
+            QgsProcessing.TypeVectorPolygon, optional=True,
+            createByDefault=True))
+        self.addParameter(QgsProcessingParameterFeatureSink(
             self.LIAISONS, "Liaisons entre exemplaires d'une station",
             QgsProcessing.TypeVectorLine, optional=True))
         self.addParameter(QgsProcessingParameterFeatureSink(
@@ -732,6 +737,9 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
         terrain, id_t = self.parameterAsSink(
             parameters, self.TERRAIN, context, csq.champs_terrain(),
             QgsWkbTypes.LineString, vide)
+        bandes, id_b = self.parameterAsSink(
+            parameters, self.BANDE, context, csq.champs_bande(),
+            QgsWkbTypes.MultiPolygon, vide)
         liaisons, id_l = self.parameterAsSink(
             parameters, self.LIAISONS, context, csq.champs_liaison(),
             QgsWkbTypes.LineString, vide)
@@ -743,6 +751,9 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
             galeries.addFeature(f)
         for f in resultat["terrain"]:
             terrain.addFeature(f)
+        if bandes is not None:
+            for f in csq.bandes_de(resultat["terrain"]):
+                bandes.addFeature(f)
         if liaisons is not None:
             for f in resultat["liaisons"]:
                 liaisons.addFeature(f)
@@ -754,8 +765,13 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
             "sans système de coordonnées : ne les superposez pas à une carte. "
             "Chaque entité porte l'exagération et l'origine des ordonnées, "
             "pour qu'aucune mesure ne se lise sans elles.")
+        from .coupe_speleo_style import habiller_au_chargement
+        for identifiant, role in ((id_g, "galeries"), (id_t, "terrain"),
+                                  (id_b, "bande"),
+                                  (id_l, "liaisons")):
+            habiller_au_chargement(context, identifiant, role)
         return {self.GALERIES: id_g, self.TERRAIN: id_t, self.LIAISONS: id_l,
-                self.STATIONS_OUT: id_s}
+                self.BANDE: id_b, self.STATIONS_OUT: id_s}
 
 
 # ═══════════════════════════════════════════════════════════════════════

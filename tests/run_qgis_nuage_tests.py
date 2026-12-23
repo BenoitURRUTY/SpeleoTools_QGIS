@@ -333,6 +333,29 @@ assert len(brins) == 2, brins
 print("✔ bande de terrain : %s, sur %d brins (la diffluence sépare bien)"
       % (", ".join(sorted(niveaux)), len(brins)))
 
+# couches habillées à leur chargement : un trait, une bande
+from qgis.core import QgsProject as _Projet                     # noqa: E402
+_charge = QgsProcessingContext()
+_charge.setProject(_Projet.instance())
+processing.runAndLoadResults(
+    "speleotools:coupecavite",
+    {"VISEES": couche_visees, "STATIONS": couche_stations, "MNT": dem,
+     "MODE": 0, "RAYON": 15.0, "GALERIES": "TEMPORARY_OUTPUT",
+     "TERRAIN": "TEMPORARY_OUTPUT", "BANDE": "TEMPORARY_OUTPUT",
+     "LIAISONS": "TEMPORARY_OUTPUT", "STATIONS_OUT": "TEMPORARY_OUTPUT"},
+    context=_charge)
+chargees = {c.name().split(" (")[0]: c
+            for c in _Projet.instance().mapLayers().values()}
+regles = chargees["Terrain"].renderer().rootRule().children()
+assert [r.label() for r in regles] == [
+    "Sol au-dessus des autres galeries",
+    "Sol au-dessus de la galerie principale"]
+trajets = [(f["trajet"], f["niveau"]) for f in chargees["Terrain"].getFeatures()]
+assert trajets.count(("principal", "mediane")) == 1, trajets
+bande = [f.geometry() for f in chargees["Bande de terrain"].getFeatures()]
+assert len(bande) == 1 and bande[0].isGeosValid() and bande[0].area() > 0
+print("✔ couches habillées : un trait de sol principal, une bande autour")
+
 epaisseurs = [f["epaisseur_m"] for f in stations_out.getFeatures()
               if f["epaisseur_m"] is not None]
 assert len(epaisseurs) >= 10

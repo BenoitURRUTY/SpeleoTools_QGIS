@@ -444,3 +444,26 @@ def test_noms_convertis_par_therion():
         assert cs.nom_exporte(nom) == ecrit
         assert cs.nom_exporte(ecrit) == ecrit
     assert cs.nom_abime("1.100000@gouffre") and not cs.nom_abime("1.10")
+
+
+def test_trajets_principal_et_autres():
+    """Le principal suit une seule galerie, jusqu'au plus loin en abscisse."""
+    res = dict(depart="E", ruptures=[], instances=[
+        dict(rang=k, station=n, x=x, z=z) for k, (n, x, z) in enumerate((
+            ("E", 0, 100), ("A", 10, 95), ("B", 20, 90), ("C", 30, 60),
+            ("D", 50, 55), ("F", 15, 80), ("G", 5, 70), ("X", 80, 40),
+            ("Y", 95, 38)))])
+    aretes = [(0, 1), (1, 2), (2, 3), (3, 4), (1, 5), (5, 6), (7, 8)]
+    res["segments"] = [{"de": a, "vers": b} for a, b in aretes]
+    res["brins"] = [[0, 1, 5, 6], [1, 2, 3, 4], [7, 8]]
+    principal, autres = cs.trajets(res)
+    # le morceau isolé, dessiné à côté, prolonge le principal
+    assert principal == [[0, 1, 2, 3, 4], [7, 8]]
+    assert autres == [[1, 5, 6]]
+    # posé par-dessus, il passe avec les autres
+    res["instances"][7]["x"], res["instances"][8]["x"] = 20, 35
+    principal, autres = cs.trajets(res)
+    assert principal == [[0, 1, 2, 3, 4]]
+    assert autres == [[1, 5, 6], [7, 8]]
+    assert cs.trajets(dict(depart=None, instances=[], segments=[],
+                           brins=[], ruptures=[])) == ([], [])

@@ -59,6 +59,7 @@ Conventions
   l'appelant pour qu'il puisse les tracer et les expliquer.
 """
 
+import heapq
 import math
 import re
 
@@ -791,7 +792,80 @@ def couronne(x, y, rayon, n=8):
     return points
 
 
-def profil_bande(resultat, altitude, rayon=10.0, n=8):
+def trajets(resultat):
+    """`(principal, autres)` : le tracé à lire d'abord, puis le reste.
+
+    Une coupe développée pose les galeries les unes sur les autres. Le trajet
+    principal suit une seule galerie, du départ jusqu'à la station la plus
+    loin en abscisse ; c'est au-dessus de lui que le terrain se lit sans
+    croisement. Un morceau sans lien avec le départ ne rejoint le principal
+    que s'il est dessiné à côté, pas par-dessus.
+
+    Les deux sont des listes de chaînes d'instances (leurs rangs). Chaque
+    chaîne des autres commence à la station où elle quitte le principal.
+    """
+    instances = resultat["instances"]
+    voisins = {}
+    for seg in resultat["segments"]:
+        a, b = seg["de"], seg["vers"]
+        poids = (abs(instances[a]["x"] - instances[b]["x"])
+                 + abs(instances[a]["z"] - instances[b]["z"]))
+        voisins.setdefault(a, []).append((b, poids))
+        voisins.setdefault(b, []).append((a, poids))
+
+    def distances(debut):
+        loin, avant, tas = {debut: 0.0}, {debut: None}, [(0.0, debut)]
+        while tas:
+            d, i = heapq.heappop(tas)
+            if d > loin[i]:
+                continue
+            for j, poids in voisins.get(i, ()):
+                if d + poids < loin.get(j, float("inf")):
+                    loin[j], avant[j] = d + poids, i
+                    heapq.heappush(tas, (d + poids, j))
+        return loin, avant
+
+    departs = [i["rang"] for i in instances
+               if i["station"] == resultat["depart"]
+               and i["rang"] in voisins]
+    departs.sort(key=lambda k: abs(instances[k]["x"]))
+    restants, principal, plages = set(voisins), [], []
+    ordre = departs[:1] + sorted(voisins, key=lambda k: instances[k]["x"])
+    for debut in ordre:
+        if debut not in restants:
+            continue
+        loin, avant = distances(debut)
+        restants -= set(loin)
+        x0 = instances[debut]["x"]
+        bout = max(loin, key=lambda k: (abs(instances[k]["x"] - x0), loin[k]))
+        g, d = sorted((x0, instances[bout]["x"]))
+        if any(g < q and p < d for p, q in plages):
+            continue
+        plages.append((g, d))
+        chaine = []
+        while bout is not None:
+            chaine.append(bout)
+            bout = avant[bout]
+        principal.append(chaine[::-1])
+
+    pris = {frozenset(c) for chaine in principal
+            for c in zip(chaine, chaine[1:])}
+    autres = []
+    for brin in resultat["brins"]:
+        chaine = []
+        for a, b in zip(brin, brin[1:]):
+            if frozenset((a, b)) in pris:
+                if chaine:
+                    autres.append(chaine)
+                chaine = []
+                continue
+            chaine = (chaine or [a]) + [b]
+        if chaine:
+            autres.append(chaine)
+    return principal, autres
+
+
+def profil_bande(resultat, altitude, rayon=10.0, n=8, chaines=None):
     """Profil du terrain au-dessus de la coupe développée, en bande.
 
     `altitude(x, y)` est fourni par l'appelant : il rend l'altitude du MNT, ou
@@ -803,10 +877,11 @@ def profil_bande(resultat, altitude, rayon=10.0, n=8):
     `(x, z_min, z_median, z_max, z_galerie)`. Le découpage par brin est
     essentiel : aux jonctions et aux boucles, le sol saute d'une branche à
     l'autre, et tracer une polyligne continue par-dessus serait un mensonge
-    graphique.
+    graphique. `chaines` remplace ce découpage, par exemple par celui de
+    `trajets`.
     """
     brins = []
-    for instances in resultat["brins"]:
+    for instances in resultat["brins"] if chaines is None else chaines:
         points = []
         for rang in instances:
             inst = resultat["instances"][rang]

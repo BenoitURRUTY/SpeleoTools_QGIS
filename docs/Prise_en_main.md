@@ -19,7 +19,7 @@ partie se lit seule : allez droit à celle qu'il vous faut.
 ## Installer et ouvrir
 
 Il faut QGIS 3.22 ou plus récent. Dans QGIS : `Extensions → Installer/Gérer les
-extensions → Installer depuis un ZIP`, choisissez `SpeleoTools_1.9.3.zip`, puis cliquez
+extensions → Installer depuis un ZIP`, choisissez `SpeleoTools_1.9.4.zip`, puis cliquez
 sur l'icône SpeleoTools de la barre d'outils.
 
 Avant de commencer, réglez le **système de coordonnées du projet** (en bas à droite de
@@ -55,7 +55,8 @@ n'est pas modifié.
 
 ![Le même terrain vu par six images](images/mnt_images.png)
 
-*Terrain inventé, à 50 cm : trois gouffres, des dolines, un vallon et un chemin.*
+*Lapiaz du Grand Som, en Chartreuse, MNT à 1 m. Les points sombres de la vue du ciel sont les
+gouffres et les creux à aller voir.*
 
 ### Quelle image pour quoi
 
@@ -118,7 +119,8 @@ que vous avez faits ailleurs.
 
 ![Le groupe créé et la cavité sur la carte](images/import_therion.png)
 
-*Cavité inventée, avec les styles fournis.*
+*L'Arlésienne, réseau du Grand Som, avec les styles fournis (topographie B. Urruty, 2024). Les
+traits rouges sont les antennes qui dépassent du dessin.*
 
 ### Ce que vous obtenez
 
@@ -178,7 +180,8 @@ Ce n'est pas obligatoire : le calage remet déjà le plan au nord grâce à la f
 
 ![Où cliquer sur le plan et sur la coupe](images/ancienne_clics.png)
 
-*Document inventé. Les numéros sont ceux des clics ci-dessous.*
+*L'Arlésienne sert d'exemple : on fait comme s'il ne restait que ces deux dessins. Les numéros
+sont ceux des clics ci-dessous.*
 
 Remplissez d'abord **Cavité** : le nom sert à tous les fichiers, la date et les auteurs
 vont dans les métadonnées. Puis, pour le **plan** :
@@ -262,8 +265,9 @@ sur *Essentielles*, en haut à droite.
 2. Choisissez votre relevé `.th`. Le nom, le titre et les stations se remplissent
    tout seuls.
 3. Choisissez le dossier où vous rangez vos topographies.
-4. Cochez **Coordonnées de l'entrée** : tapez-les, ou prenez **Cliquer sur la carte**.
-   Sans coordonnées, la cavité sortira autour du point (0, 0).
+4. **Coordonnées de l'entrée** : la case reste vide si le relevé les contient déjà, comme
+   ici. Sinon cochez-la et tapez-les, ou prenez **Cliquer sur la carte**. Sans coordonnées,
+   la cavité sortira autour du point (0, 0).
 5. **Créer le projet**.
 
 Votre fichier d'origine n'est pas modifié : le plugin travaille sur une copie.
@@ -299,9 +303,15 @@ La coupe est décochée : ce n'est pas une carte, elle s'affiche à part.
 
 ![Coupe développée avec le terrain](images/therion_coupe_terrain.png)
 
-La bande montre le sol le plus bas et le plus haut autour de chaque station. **Fine**,
-l'épaisseur de roche se lit ; **large**, la galerie passe sous une pente raide et il ne
-faut rien lire au mètre près.
+*Le Mauvernais, réseau du Grand Som (topographie B. Urruty et al., 2024-2026).*
+
+- **Trait brun épais** : le sol au-dessus de la galerie principale, celle qui va le plus loin.
+- **Bande claire** : autour de ce trait, le sol le plus bas et le plus haut à la ronde.
+  **Fine**, l'épaisseur de roche se lit ; **large**, la galerie passe sous une pente raide et
+  il ne faut rien lire au mètre près.
+- **Traits bruns fins** : le sol au-dessus des autres galeries, que la coupe déroule
+  par-dessus la première.
+- **Pointillés gris** : une même station, dessinée à deux endroits.
 
 ### 5. Régler le plan
 

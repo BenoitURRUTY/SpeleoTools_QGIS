@@ -1,5 +1,26 @@
 # Journal des versions
 
+## 1.9.4
+
+### Modifié
+
+- **Coupe de cavité** : les couches arrivent habillées. Un trait épais pour le sol au-dessus de
+  la galerie principale, une bande claire entre le sol le plus bas et le plus haut, des traits
+  fins pour les autres galeries. Avant, trois lignes de la même couleur faisaient croire à
+  trois terrains.
+- Nouvelle sortie **Bande de terrain**, et champ `trajet` (`principal` ou `autre`) dans la
+  couche Terrain. Le terrain est découpé par trajet et non plus par brin.
+- **Topo ancienne** : les scans sont lissés à l'affichage, les traits fins ne se hachent plus
+  quand on dézoome.
+
+### Corrigé
+
+- **Image VAT** : un seul pixel vide dans le MNT rendait blanche presque toute l'image.
+
+### Documentation
+
+- La notice est illustrée avec le réseau du Grand Som, en Chartreuse.
+
 ## 1.9.3
 
 - **Topo ancienne, Tourner…** : un bouton à côté de *Charger*, pour le plan et pour la coupe,

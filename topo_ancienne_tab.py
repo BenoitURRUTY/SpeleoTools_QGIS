@@ -41,6 +41,7 @@ from qgis.core import (
     QgsEditFormConfig, QgsPalLayerSettings, QgsVectorLayerSimpleLabeling,
     QgsMarkerSymbol, QgsLineSymbol, QgsCategorizedSymbolRenderer,
     QgsRendererCategory, QgsSingleSymbolRenderer, QgsRectangle,
+    QgsBilinearRasterResampler,
 )
 from qgis.gui import QgsMapToolEmitPoint, QgsVertexMarker
 
@@ -297,6 +298,12 @@ class TopoAncienneMixin:
         if not lyr.isValid():
             raise IOError("Couche raster invalide : %s" % path)
         lyr.setCrs(self._ta_crs())
+        # sans lissage, les traits fins d'un grand scan se hachent dès que l'on
+        # dézoome
+        lisse = lyr.resampleFilter()
+        if lisse is not None:
+            lisse.setZoomedOutResampler(QgsBilinearRasterResampler())
+            lisse.setMaxOversampling(4.0)
         lyr.setCustomProperty(PROP + "role", role)
         lyr.setCustomProperty(PROP + "source", source_img)
         proj = QgsProject.instance()

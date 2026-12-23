@@ -55,9 +55,16 @@ réglable — et non une courbe. Là où la bande est fine, le profil veut dire
 quelque chose ; là où elle est large, il annonce lui-même que la galerie passe
 sous un versant raide et qu'il ne faut pas lire l'épaisseur au mètre près.
 
-La bande est tracée **brin par brin**. Aux diffluences et aux stations
-dupliquées, le sol saute d'une branche à l'autre ; une polyligne continue
-par-dessus serait un mensonge graphique.
+Aux diffluences et aux stations dupliquées, le sol saute d'une branche à l'autre ; une
+polyligne continue par-dessus serait un mensonge graphique. L'outil sépare donc :
+
+- le **trajet principal**, une seule galerie suivie du départ jusqu'à la station la plus loin
+  en abscisse. Il porte le trait épais et la bande ;
+- les **autres galeries**, en traits fins, sans bande.
+
+![Coupe développée avec le terrain](images/therion_coupe_terrain.png)
+
+*Le Mauvernais, réseau du Grand Som (topographie B. Urruty et al., 2024-2026).*
 
 ## Notice d'utilisation
 
@@ -142,15 +149,16 @@ journal laquelle il a prise et pourquoi :
 | Couche | Repère | Contenu |
 | --- | --- | --- |
 | **Galeries** | coupe | les visées, avec longueur, dénivelé, pente, brin |
-| **Terrain** | coupe | trois lignes par brin : minimum, médiane, maximum |
+| **Terrain** | coupe | par galerie, trois lignes (`niveau` : `min`, `mediane`, `max`), dont seule la médiane est affichée ; `trajet` vaut `principal` ou `autre` |
+| **Bande de terrain** | coupe | la surface entre le sol le plus bas et le plus haut, sur le trajet principal |
 | **Liaisons** | coupe | les traits entre exemplaires d'une station dupliquée |
 | **Stations** | **réel** | nom, abscisse, altitude, brin, épaisseur de roche médiane et minimale, amplitude du relief (`relief_m`) ; en projection, distance au plan de coupe (`ecart_m`) |
 
-Les trois premières sont dans le repère de la coupe — x une abscisse en
+Toutes sauf la dernière sont dans le repère de la coupe — x une abscisse en
 mètres, y une altitude — et sortent **sans système de coordonnées**. C'est
 volontaire : leur en attribuer un laisserait croire qu'elles se superposent à
 une carte. La couche des stations, elle, est en coordonnées réelles ; c'est
-elle qui porte l'épaisseur de roche, et la seule des quatre qui se
+elle qui porte l'épaisseur de roche, et la seule qui se
 cartographie. Symbolisée sur `epaisseur_min_m`, elle montre directement où la
 voûte est la plus mince.
 
