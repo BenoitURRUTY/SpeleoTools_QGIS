@@ -203,13 +203,16 @@ def test_les_visees_de_surface_sont_ecartees():
     assert "S1" not in [i["nom"] for i in res["instances"]]
 
 
-def test_un_sens_impose_se_propage_aux_visees_suivantes():
-    """Comme chez Therion : la directive vaut pour la visée **et la suite**."""
+def test_portee_des_sens_comme_chez_therion():
+    """Valeurs relevées dans Therion 6.2.0 (`extend left 3` puis `left 2 3`)."""
     r = reseau_lineaire()
-    res = cs.abscisse_developpee(r, depart="P1", sens={0: "gauche"})
-    par_nom = {i["nom"]: i["x"] for i in res["instances"]}
-    assert par_nom["P2"] == pytest.approx(-10.0)
-    assert par_nom["P3"] == pytest.approx(-20.0)
+    station = cs.abscisse_developpee(r, depart="P1",
+                                     sens_stations={"P2": "gauche"})
+    x = {i["nom"]: i["x"] for i in station["instances"]}
+    assert (x["P2"], x["P3"]) == (pytest.approx(-10.0), pytest.approx(-20.0))
+    visee = cs.abscisse_developpee(r, depart="P1", sens={0: "gauche"})
+    x = {i["nom"]: i["x"] for i in visee["instances"]}
+    assert (x["P2"], x["P3"]) == (pytest.approx(-10.0), pytest.approx(0.0))
 
 
 def test_inverse_retourne_le_sens_courant():
@@ -226,8 +229,10 @@ def test_le_ratio_ne_touche_que_l_horizontale():
     par_nom = {i["nom"]: (i["x"], i["z"]) for i in res["instances"]}
     assert par_nom["P2"][0] == pytest.approx(5.0)
     assert par_nom["P2"][1] == 95.0            # altitude intacte
-    # le ratio se propage lui aussi
-    assert par_nom["P3"][0] == pytest.approx(10.0)
+    # posé sur une visée, il ne vaut que pour elle ; sur une station, il reste
+    assert par_nom["P3"][0] == pytest.approx(15.0)
+    res = cs.abscisse_developpee(r, depart="P1", ratios_stations={"P2": 0.5})
+    assert [i["x"] for i in res["instances"]] == pytest.approx([0, 5, 10])
 
 
 def test_ratio_zero_equivaut_a_vertical():
@@ -349,3 +354,93 @@ def test_elevation_therion_accepte_une_origine_imposee():
 
 def test_elevation_therion_sur_une_liste_vide():
     assert cs.elevation_therion([], 42.0) == []
+
+
+# ── réorientation d'un dessin ─────────────────────────────────────────
+def test_azimut_de_ligne():
+    assert cs.azimut_de_ligne([(0.0, 0.0), (0.0, 10.0)]) == pytest.approx(0.0)
+    assert cs.azimut_de_ligne([(0.0, 0.0), (10.0, 0.0)]) == pytest.approx(90.0)
+    assert cs.azimut_de_ligne([(0.0, 0.0), (0.0, -5.0)]) == pytest.approx(180.0)
+    assert cs.azimut_de_ligne([(0.0, 0.0), (-5.0, 0.0)]) == pytest.approx(270.0)
+    # c'est l'azimut de la corde : une polyligne sinueuse garde sa direction
+    assert cs.azimut_de_ligne(
+        [(0.0, 0.0), (3.0, 8.0), (-2.0, 5.0), (10.0, 0.0)]) == pytest.approx(90.0)
+    assert cs.azimut_de_ligne([(1.0, 1.0)]) is None
+    assert cs.azimut_de_ligne([(1.0, 1.0), (1.0, 1.0)]) is None
+
+
+def test_angle_pour_horizontale():
+    """Tourner le dessin de r dans le sens horaire augmente les azimuts de r."""
+    # une galerie plein nord doit tourner de 90° pour partir vers la droite
+    assert cs.angle_pour_horizontale(
+        [(0.0, 0.0), (0.0, 10.0)]) == pytest.approx(90.0)
+    # une galerie déjà plein est ne bouge pas
+    assert cs.angle_pour_horizontale(
+        [(0.0, 0.0), (10.0, 0.0)]) == pytest.approx(0.0)
+    # et vers la gauche, c'est un demi-tour de plus
+    assert cs.angle_pour_horizontale(
+        [(0.0, 0.0), (10.0, 0.0)], vers="gauche") == pytest.approx(180.0)
+
+
+def test_la_rotation_couche_vraiment_la_ligne():
+    """Le test qui compte : on calcule l'angle, on l'applique, on vérifie."""
+    ligne = [(100.0, 200.0), (140.0, 260.0)]            # azimut ~33,7°
+    angle = cs.angle_pour_horizontale(ligne)
+    tourne = cs.transformer(ligne, angle, cs.centre_des_points(ligne))
+    assert tourne[1][1] == pytest.approx(tourne[0][1], abs=1e-9)   # horizontale
+    assert tourne[1][0] > tourne[0][0]                             # vers la droite
+    # la longueur est conservée : une rotation n'est pas une déformation
+    def longueur(p):
+        return math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1])
+    assert longueur(tourne) == pytest.approx(longueur(ligne))
+
+
+def test_rotation_horaire_de_90_degres():
+    # un point plein nord du centre part plein est
+    tourne = cs.transformer([(0.0, 10.0)], 90.0, (0.0, 0.0))
+    assert tourne[0] == pytest.approx((10.0, 0.0), abs=1e-9)
+
+
+def test_le_miroir_horizontal_retourne_sans_deplacer():
+    points = [(0.0, 0.0), (10.0, 5.0)]
+    centre = cs.centre_des_points(points)
+    assert centre == pytest.approx((5.0, 2.5))
+    tourne = cs.transformer(points, 0.0, centre, miroir="horizontal")
+    assert tourne[0] == pytest.approx((10.0, 0.0))
+    assert tourne[1] == pytest.approx((0.0, 5.0))
+    # le centre de l'emprise ne bouge pas : le dessin reste où il est
+    assert cs.centre_des_points(tourne) == pytest.approx(centre)
+
+
+def test_le_miroir_vertical_retourne_l_autre_sens():
+    points = [(0.0, 0.0), (10.0, 5.0)]
+    tourne = cs.transformer(points, 0.0, cs.centre_des_points(points),
+                            miroir="vertical")
+    assert tourne[0] == pytest.approx((0.0, 5.0))
+    assert tourne[1] == pytest.approx((10.0, 0.0))
+
+
+def test_le_miroir_precede_la_rotation():
+    """L'ordre compte, et il est fixé : miroir d'abord, rotation ensuite."""
+    points = [(2.0, 0.0)]
+    a = cs.transformer(points, 90.0, (0.0, 0.0), miroir="horizontal")
+    assert a[0] == pytest.approx((0.0, 2.0), abs=1e-9)
+
+
+def test_nord_apres_rotation():
+    assert cs.nord_apres_rotation(0.0) == 0.0
+    assert cs.nord_apres_rotation(90.0) == 90.0
+    assert cs.nord_apres_rotation(-30.0) == 330.0
+    assert cs.nord_apres_rotation(370.0) == 10.0
+
+
+def test_noms_convertis_par_therion():
+    """Relevé dans un stations3d.dbf de Therion 6.2.0."""
+    for nom, ecrit in (("01", "1"), ("1.10", "1.100000"), ("1.1", "1.100000"),
+                       ("1.123456789", "1.123457"), ("1e3", "1000"),
+                       ("007.50", "7.500000"), ("-5", "-5"), ("12_3", "12_3"),
+                       ("2.0", "2"), ("inf", "inf"), ("5.", "5"),
+                       ("1.0d", "1.0d"), ("A12", "A12")):
+        assert cs.nom_exporte(nom) == ecrit
+        assert cs.nom_exporte(ecrit) == ecrit
+    assert cs.nom_abime("1.100000@gouffre") and not cs.nom_abime("1.10")

@@ -7,7 +7,7 @@ Il vérifie que les packages requis sont installés dans l'interpréteur
 Python embarqué de QGIS, et propose de les installer si ce n'est pas
 le cas, via une boîte de dialogue non-bloquante.
 
-Compatibilité : QGIS 3.10+  (Python 3.6+)
+Compatibilité : QGIS 3.22+  (Python 3.9+)
 """
 
 from __future__ import annotations
@@ -69,13 +69,37 @@ def _check_dep(dep: Dep) -> tuple[bool, str | None]:
         return False, None
 
 
+def python_de_qgis() -> str | None:
+    """L'interpréteur Python livré avec QGIS.
+
+    Sous Windows, `sys.executable` peut désigner qgis-bin.exe : le lancer avec
+    « -m pip » ouvrirait un second QGIS au lieu d'installer quoi que ce soit.
+    """
+    if os.path.basename(sys.executable or "").lower().startswith("python"):
+        return sys.executable
+    dossiers = [sys.exec_prefix, os.path.join(sys.exec_prefix, "bin"),
+                os.path.dirname(sys.executable or "")]
+    for d in dossiers:
+        for nom in ("python.exe", "python3.exe", "python3", "python"):
+            chemin = os.path.join(d, nom)
+            if os.path.isfile(chemin):
+                return chemin
+    return None
+
+
 def _pip_install(pip_names: list[str], progress_cb=None) -> tuple[bool, str]:
     """
     Lance `pip install` via subprocess dans l'interpréteur Python de QGIS.
     Retourne (success, output_text).
     """
-    python_exe = sys.executable
-    cmd = [python_exe, "-m", "pip", "install", "--upgrade"] + pip_names
+    python_exe = python_de_qgis()
+    if python_exe is None:
+        return False, ("Interpréteur Python de QGIS introuvable. Ouvrez "
+                       "« OSGeo4W Shell » et lancez : python -m pip install "
+                       + " ".join(pip_names))
+    # Pas de --upgrade : il remplacerait aussi numpy, dont dépendent les
+    # autres extensions de QGIS.
+    cmd = [python_exe, "-m", "pip", "install"] + pip_names
 
     try:
         result = subprocess.run(
@@ -140,6 +164,11 @@ def check_and_install(parent_widget=None, silent_if_ok: bool = True) -> bool:
         return True
 
     # ── Construction du message ──────────────────────────────────────
+    # Au démarrage, on ne dérange que pour ce qui empêche de travailler : les
+    # paquets facultatifs s'installent par le menu Extensions → SpeleoTools.
+    if silent_if_ok and not missing_required:
+        return True
+
     lines = ["<b>SpeleoTools a besoin de packages Python supplémentaires.</b><br>"]
 
     if missing_required:

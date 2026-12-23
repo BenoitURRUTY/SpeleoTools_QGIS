@@ -1,6 +1,6 @@
 ---
 title: Prospection sur nuage de points
-nav_order: 7
+nav_order: 12
 ---
 
 # Prospection sur nuage de points
@@ -76,7 +76,7 @@ L'outil s'appelle depuis la boîte à outils Processing :
 
 - **Emprise à traiter** : vide = tout le nuage. Dessinez-la sur la carte pour
   essayer sur un secteur avant de lancer une dalle entière.
-- **Côté des blocs** (250 m par défaut) : le nuage est lu et trianguló bloc par
+- **Côté des blocs** (250 m par défaut) : le nuage est lu et triangulé bloc par
   bloc, avec un recouvrement de 10 m. Un trou n'est retenu que si son centre
   tombe dans le cœur du bloc, sinon une ouverture à cheval sortirait deux fois.
 - **Taille d'un vide, en multiples de l'espacement** (1,5) : le critère est
@@ -92,9 +92,10 @@ L'outil s'appelle depuis la boîte à outils Processing :
 - **Creux minimal d'un minimum local** (0,15 m) : à laisser au-dessus du bruit
   vertical du levé. La REMQZ du LiDAR HD ne doit pas dépasser 10 cm, donc rien
   n'est crédible sous 30 cm de creux.
-- **Points lus au maximum par bloc** (3 millions) : la lecture passe par une
-  couche mémoire, une entité par point. La limite existe pour que vous voyiez
-  venir le mur plutôt que de le heurter ; quand elle mord, le journal le dit.
+- **Points lus d'un coup** (3 millions) : la lecture passe par une couche
+  mémoire, une entité par point. Au-delà, l'emprise est relue en quatre parts,
+  autant de fois qu'il le faut : aucun point n'est perdu. Jusqu'à la 1.7, le
+  surplus était abandonné et des trous manquaient.
 - **Résolution du MNT fin** (0 = déduite de la densité).
 
 ### Ce qui sort
@@ -112,6 +113,9 @@ Le type d'un trou est le premier verdict lisible :
   meilleur candidat que le nuage puisse donner ;
 - `vide_net` — aucun écho, lèvre régulière, contour rond : ce que donne une
   ouverture étroite sur un produit nettoyé ;
+- `vide_sous_couvert` — la même forme, avec des échos de feuillage au-dessus et
+  rien dedans : un puits sous un arbre, ou un houppier assez dense pour cacher
+  le sol. À vérifier sur place ;
 - `trou_irregulier` — lèvre en dents de scie ou contour déchiqueté : un
   bosquet, un bloc, une ombre de vol ;
 - `bati`, `eau`, `pont`, `sursol` — la classification explique le trou, inutile
@@ -132,8 +136,9 @@ un puits.
 
 ### 1. Lecture
 
-QGIS n'expose pas son index de nuage à Python avant la 3.40, mais il expose
-`QgsPointCloudLayerExporter` depuis la 3.26 : on lui demande les points d'une
+QGIS donne accès aux points par `QgsPointCloudLayerExporter` : sur une version
+qui n'a pas cette classe, l'outil n'apparaît pas, et le reste du plugin
+fonctionne. On lui demande les points d'une
 emprise sous forme de couche mémoire, et on les reprend en tableaux numpy.
 C'est le seul chemin disponible partout, et il impose sa contrainte — chaque
 point devient une entité le temps de la lecture — d'où la découpe en blocs.
@@ -164,7 +169,9 @@ sol des berges. Les laisser passer, c'est accepter un fond de puits inventé ou
 une vasque transformée en plateau parfaitement plat. Le descriptif impose que
 leur écho, leur intensité et leur temps GPS soient **tous à zéro** : aucune
 mesure réelle n'a ces valeurs à la fois, ce qui permet de les reconnaître même
-quand leur classe ment.
+quand leur classe ment. Le critère n'est appliqué que si le nombre d'échos est
+renseigné : beaucoup de fichiers laissent l'intensité et le GPS vides, et tout
+le nuage passerait alors pour virtuel.
 
 **Les classes masquantes remplacent la BD Topo.** Un toit, un plan d'eau, un
 tablier ou un pylône laissent chacun un trou de semis très convaincant : rond,
@@ -229,13 +236,36 @@ scène aux coordonnées réelles d'une dalle IGN en Savoie.
 
 ### 6. Coût
 
-Un million de points : 12 secondes et 800 Mo, dont 7 secondes de triangulation.
+Un million de points : 12 secondes et 800 Mo, dont 7 secondes de triangulation
+(mesure de la version 1.5).
+
+Chercher dans quel triangle tombe chaque écho était le plus lent quand les
+points arrivent en vrac : `find_simplex` repart du point précédent et traverse
+le bloc à chaque fois. Les points sont maintenant rangés par cellules de 2 m
+avant la recherche. Sur 768 000 points en ordre aléatoire, elle passe de 69 à
+1 seconde, pour le même résultat.
+
+Le MNT fin est écrit bloc par bloc, dans une grille unique.
 Une dalle d'un km² en porte une dizaine de millions, d'où les blocs de 250 m.
 
-## Ce qui reste à faire
+## Première mesure sur des entrées connues
 
-Rien de tout cela n'est **calibré**. Le jour où un secteur réel sera traité
-avec ses entrées connues et, mieux encore, un secteur prospecté
-exhaustivement, on pourra mesurer ce que ces critères rapportent vraiment.
-Tant que cette mesure n'existe pas, la sortie est une liste de formes à aller
-voir, rien de plus.
+Même massif, une fenêtre de 350 × 500 m,
+dalle LiDAR HD de 52 points par m², en lapiaz, falaises et forêt. Vérité terrain :
+10 entrées relevées au GPS. « Hasard » est la part de points tirés au sort entre 40
+et 120 m des entrées qui tomberaient aussi près d'un candidat.
+
+| Sortie | Candidats | Entrées à moins de 5 m | Hasard |
+| --- | --- | --- | --- |
+| **Minima sous la maille, creux ≥ 0,5 m** | 1 216 | 5 sur 10 | 4 % |
+| Minima, tous | 1 860 | 7 sur 10 | 12 % |
+| Trous `vide_profond` ≥ 2 m² | 1 188 | 5 sur 10 | 28 % |
+| Trous `trou_irregulier` | 4 240 | 9 sur 10 | 74 % |
+| Trous `vide_net` | 16 | 0 sur 10 | 1 % |
+
+Dans ce terrain, **les minima sont la sortie à regarder**. Les trous du semis sont
+partout : la falaise et les blocs cachent le sol au laser autant qu'un puits.
+`vide_net`, présenté plus haut comme un bon indice, n'a trouvé aucune des entrées.
+
+Dix points, un seul secteur : c'est un premier repère, pas une calibration. Il
+faudrait un secteur prospecté à fond, où l'on sait aussi où il n'y a **rien**.

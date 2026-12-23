@@ -173,11 +173,15 @@ def points_fabriques(classes=None, intensite=None, temps_gps=None,
     faux = np.zeros(taille, dtype=bool)
     if classes is not None:
         faux |= np.isin(np.asarray(classes), list(CLASSES_FAUSSES))
-    indices = [t for t in (intensite, temps_gps, nombre_echos) if t is not None]
-    if indices:
-        nuls = np.ones(taille, dtype=bool)
-        for t in indices:
-            nuls &= (np.asarray(t) == 0)
+    # Le nombre d'échos est le seul des quatre qu'une vraie mesure ne puisse
+    # pas avoir à zéro. Beaucoup de fichiers laissent l'intensité ou le temps
+    # GPS vides : sans lui — absent, ou jamais rempli —, l'indice ne dit rien
+    # et condamnerait le nuage entier. On s'en tient alors à la classe.
+    if nombre_echos is not None and np.any(np.asarray(nombre_echos) != 0):
+        nuls = np.asarray(nombre_echos) == 0
+        for t in (intensite, temps_gps):
+            if t is not None:
+                nuls = nuls & (np.asarray(t) == 0)
         faux |= nuls
     return faux
 
@@ -377,6 +381,27 @@ def _recentrer(tri, x, y):
     """Points terrain ramenés dans le repère de la triangulation."""
     x0, y0 = _origine(tri)
     return (np.asarray(x, dtype=float) - x0, np.asarray(y, dtype=float) - y0)
+
+
+def trouver_triangles(tri, x, y, cellule=2.0):
+    """Triangle qui contient chaque point (-1 hors du semis).
+
+    `find_simplex` marche de triangle en triangle depuis le point précédent :
+    sur des points en vrac, il traverse la dalle à chaque fois. On lui donne
+    donc les points rangés en boustrophédon par cellules de `cellule` mètres,
+    puis on remet les réponses dans l'ordre d'origine. Même résultat, en
+    quelques secondes au lieu de plusieurs minutes sur un bloc dense.
+    """
+    px, py = _recentrer(tri, x, y)
+    if px.size == 0:
+        return np.empty(0, dtype=int)
+    colonne = np.floor((px - px.min()) / cellule).astype(np.int64)
+    ligne = np.floor((py - py.min()) / cellule).astype(np.int64)
+    ligne = np.where(colonne % 2, ligne.max() - ligne, ligne)
+    ordre = np.lexsort((ligne, colonne))
+    sortie = np.empty(px.size, dtype=int)
+    sortie[ordre] = tri.find_simplex(np.column_stack((px, py))[ordre])
+    return sortie
 
 
 def _cotes(tri, x, y):
@@ -645,6 +670,10 @@ def mesurer_trous(tri, x, y, z, etiquettes, surface_min=0.5):
     return mesures
 
 
+#: Au-dessus de la lèvre de plus que cela, un écho vient du couvert végétal.
+HAUTEUR_COUVERT = 0.5
+
+
 def sonder_trous(tri, mesures, x_tous, y_tous, z_tous, classes=None,
                  classes_sol=(2,)):
     """Cherche, dans chaque trou, les échos que le sol n'a pas rendus.
@@ -658,6 +687,7 @@ def sonder_trous(tri, mesures, x_tous, y_tous, z_tous, classes=None,
     Ajoute à chaque mesure :
 
     * `n_echos`, nombre de retours non-sol dans le trou ;
+    * `n_echos_bas`, ceux qui ne sont pas nettement au-dessus de la lèvre ;
     * `z_echo_min`, altitude du plus bas ;
     * `profondeur_echo_m`, écart entre la lèvre médiane et ce plus bas écho ;
     * `vide`, vrai quand cet écart dépasse `profondeur_min` (voir plus bas).
@@ -678,14 +708,21 @@ def sonder_trous(tri, mesures, x_tous, y_tous, z_tous, classes=None,
             cl, list(CLASSES_FAUSSES))
         x_tous, y_tous, z_tous, cl = (x_tous[garde], y_tous[garde],
                                       z_tous[garde], cl[garde])
-    if x_tous.size:
-        simplexe = tri.find_simplex(np.column_stack(_recentrer(tri, x_tous,
-                                                               y_tous)))
-    else:
-        simplexe = np.empty(0, dtype=int)
-    for m in mesures:
-        dedans = np.isin(simplexe, m["triangles"])
-        m["n_echos"] = int(np.count_nonzero(dedans))
+    simplexe = trouver_triangles(tri, x_tous, y_tous)
+    # Un numéro de trou par triangle, puis les points groupés par trou : une
+    # seule passe, quel que soit le nombre de trous.
+    trou = np.full(len(tri.simplices) + 1, -1, dtype=int)   # dernier = dehors
+    for rang, m in enumerate(mesures):
+        trou[np.asarray(m["triangles"], dtype=int)] = rang
+    du_point = trou[simplexe]
+    ordre = np.argsort(du_point, kind="stable")
+    bornes = np.searchsorted(du_point[ordre], np.arange(len(mesures) + 1))
+    for rang, m in enumerate(mesures):
+        dedans = ordre[bornes[rang]:bornes[rang + 1]]
+        m["n_echos"] = int(dedans.size)
+        # Un écho de feuillage au-dessus de l'ouverture n'explique pas le trou.
+        m["n_echos_bas"] = int(np.count_nonzero(
+            z_tous[dedans] <= m["z_levre_mediane"] + HAUTEUR_COUVERT))
         if m["n_echos"]:
             z_min = float(np.min(z_tous[dedans]))
             m["z_echo_min"] = z_min
@@ -729,6 +766,9 @@ def typer_trou(mesure, profondeur_min=1.0, circularite_min=0.4,
       le meilleur candidat de puits que le nuage puisse donner ;
     * `vide_net` : pas d'écho du tout, lèvre régulière et contour rond — un
       trou propre dans un semis dense, ce que donne une ouverture étroite ;
+    * `vide_sous_couvert` : la même forme, mais avec des échos de feuillage
+      **au-dessus** de la lèvre et rien dedans. C'est un puits sous un arbre,
+      ou un houppier assez dense pour cacher le sol : à vérifier sur place ;
     * `trou_irregulier` : lèvre en dents de scie ou contour déchiqueté, ce
       que donnent un bosquet, un bloc ou une ombre de vol ;
     * `non_mesure` : grand trou sans écho et sans forme, typiquement une
@@ -739,10 +779,13 @@ def typer_trou(mesure, profondeur_min=1.0, circularite_min=0.4,
                 64: "sursol"}.get(mesure.get("classe_masquante"), "bati")
     if mesure.get("profondeur_echo_m", 0.0) >= profondeur_min:
         return "vide_profond"
-    if mesure.get("part_douteuse", 0.0) >= part_masquante_max:
-        return "trou_irregulier"
     irreguliere = mesure["denivele_levre_m"] > denivele_levre_max
     ronde = mesure["circularite"] >= circularite_min
+    if mesure.get("part_douteuse", 0.0) >= part_masquante_max:
+        return "trou_irregulier"
+    if (mesure.get("n_echos", 0) > 0 and mesure.get("n_echos_bas") == 0
+            and ronde and not irreguliere):
+        return "vide_sous_couvert"
     if mesure.get("n_echos", 0) == 0:
         if ronde and not irreguliere:
             return "vide_net"
@@ -810,7 +853,7 @@ def altitude_tin(tri, z_sol, x, y):
     """
     z_sol = np.asarray(z_sol, dtype=float)
     points = np.column_stack(_recentrer(tri, x, y))
-    simplexe = tri.find_simplex(points)
+    simplexe = trouver_triangles(tri, x, y)
     sortie = np.full(points.shape[0], np.nan)
     dedans = simplexe >= 0
     if not np.any(dedans):
@@ -879,8 +922,7 @@ def mnt_depuis_tin(tri, z_sol, taille_pixel, emprise_=None,
     mnt = altitude_tin(tri, z_sol, gx.ravel(), gy.ravel())
     if rayon_max is not None and x is not None and y is not None:
         r = rayons_circonscrits(tri, x, y)
-        simplexe = tri.find_simplex(
-            np.column_stack(_recentrer(tri, gx.ravel(), gy.ravel())))
+        simplexe = trouver_triangles(tri, gx.ravel(), gy.ravel())
         trop = (simplexe >= 0) & (r[np.maximum(simplexe, 0)] > rayon_max)
         mnt[trop] = np.nan
     return mnt.reshape(n_lig, n_col), (x_min, y_max), float(taille_pixel)

@@ -1,6 +1,6 @@
 ---
 title: Profils topographiques
-nav_order: 3
+nav_order: 6
 ---
 
 # Profils topographiques
@@ -29,8 +29,8 @@ Dans les deux cas : X = distance le long du profil (m), Y = altitude du MNT (m).
 
 1. **Couche d'emprise** : polygone ou ligne couvrant la cavité (contour Therion,
    cheminement, emprise dessinée).
-2. **Angle α** : lu dans un `.thconfig` (bouton *Lire*, qui cherche
-   `-projection [elevation XX]`) ou saisi à la main.
+2. **Angle α** : lu dans un `.thconfig` (bouton *Lire*, qui prend la première coupe
+   projetée active et cite les autres) ou saisi à la main.
 3. **Marge emprise (%)** : agrandit la zone avant de calculer la longueur de la ligne
    de coupe (20 % par défaut).
 4. Cocher **Sauvegarder la ligne de coupe** pour vérifier visuellement son tracé.

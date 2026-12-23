@@ -388,3 +388,78 @@ def test_bassin_effectif_coherent_avec_le_parcours_amont():
     par_etiquette = set(np.where((bassins == gardees[0]).ravel())[0])
     assert par_etiquette.issubset(par_parcours)
     assert len(par_parcours) - len(par_etiquette) < 5
+
+
+def par_file_de_priorite(mnt, epsilon):
+    """Montée des eaux de Barnes et al. (2014), lente mais sans détour : elle
+    sert de juge au comblement par balayages."""
+    import heapq
+    z = np.array(mnt, dtype=float)
+    n, m = z.shape
+    trous = np.isnan(z)
+    rempli, vu, tas = z.copy(), trous.copy(), []
+    for i in range(n):
+        for j in range(m):
+            bord = i in (0, n - 1) or j in (0, m - 1) or \
+                trous[max(0, i - 1):i + 2, max(0, j - 1):j + 2].any()
+            if bord and not vu[i, j]:
+                vu[i, j] = True
+                heapq.heappush(tas, (z[i, j], i, j))
+    while tas:
+        zc, i, j = heapq.heappop(tas)
+        for di, dj in kc.VOISINS_8:
+            a, b = i + di, j + dj
+            if 0 <= a < n and 0 <= b < m and not vu[a, b]:
+                vu[a, b] = True
+                rempli[a, b] = max(z[a, b], zc + epsilon)
+                heapq.heappush(tas, (rempli[a, b], a, b))
+    return rempli
+
+
+def test_comblement_identique_a_la_file_de_priorite():
+    hasard = np.random.default_rng(3)
+    bruit = hasard.random((70, 90)) * 10
+    troue = bruit.copy()
+    troue[20:26, 30:50] = np.nan
+    canal = np.full((41, 41), 100.0)            # un serpentin, le pire cas
+    for i in range(1, 40, 2):
+        canal[i, 1:40] = 50 - i * 0.1
+        canal[i + 1, 39 if (i // 2) % 2 else 1] = 50 - i * 0.1
+    for mnt in (bruit, troue, canal):
+        for epsilon in (0.0, 1e-3):
+            np.testing.assert_array_equal(
+                kc.remplir_depressions(mnt, epsilon=epsilon),
+                par_file_de_priorite(mnt, epsilon))
+
+
+def test_bassins_identiques_au_suivi_pas_a_pas():
+    mnt = np.random.default_rng(5).random((40, 50)) + \
+        np.arange(50)[None, :] * 0.05
+    receveurs = kc.directions_d8(kc.remplir_depressions(mnt, epsilon=1e-4))
+    absorbantes = np.zeros(mnt.size, dtype=int)
+    absorbantes[[333, 1200, 1201]] = [1, 2, 2]
+    attendu = []
+    for i in range(mnt.size):
+        while not absorbantes[i] and receveurs[i] >= 0:
+            i = receveurs[i]
+        attendu.append(absorbantes[i])
+    obtenu = kc.etiqueter_bassins(receveurs, absorbantes, mnt.shape)
+    assert obtenu.ravel().tolist() == attendu
+
+
+def test_marche_de_falaise_et_puits():
+    """Le même creux de 4 m² et 20 m, dans un pré puis dans une paroi."""
+    profil = kc.profil_defaut()
+    types = []
+    for pente in (0.3, 4.0):
+        mnt = plan_incline(60, 60, pente=pente, z0=2000.0)
+        mnt[30:32, 30:32] = mnt[28:34, 28:34].min() - 20.0
+        prof = kc.profondeur(mnt, kc.remplir_depressions(mnt))
+        labels, gardees = kc.depressions(prof, profondeur_min=0.5,
+                                         surface_min_m2=4.0)
+        mesure, = kc.mesurer_depressions(labels, gardees, prof, mnt)
+        assert mesure["surface_m2"] == 4.0
+        assert abs(mesure["inclinaison_deg"]
+                   - math.degrees(math.atan(pente))) < 3.0
+        types.append(kc.typer(mesure, profil))
+    assert types == ["gouffre", "falaise"]

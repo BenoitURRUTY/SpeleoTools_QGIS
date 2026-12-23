@@ -1,6 +1,6 @@
 ---
 title: Boîte à outils Processing
-nav_order: 8
+nav_order: 16
 ---
 
 # Boîte à outils Processing
@@ -30,6 +30,10 @@ utilisable autrement.
 | Épaisseur de roche | `speleotools:epaisseurroche` | MNT, couche cavité, dédoublonnage | couche de points |
 | Visualisations MNT | `speleotools:visualisationsmnt` | MNT, liste de produits, paramètres | GeoTIFF dans un dossier |
 | Détection de dolines | `speleotools:dolines` | MNT, seuils | polygones (+ centroïdes) |
+| Prospection karstique | `speleotools:prospectionkarst` | MNT, profil de recherche | cuvettes, bassins, candidats |
+| Prospection sur nuage de points | `speleotools:prospectionnuage` | nuage classé, emprise | trous, minima, échos sous le sol, MNT fin |
+| Coupe de cavité | `speleotools:coupecavite` | visées 3D, stations, MNT, coupe de Therion | galeries, terrain, liaisons, stations |
+| Réorienter un dessin | `speleotools:reorienter` | couches, angle ou ligne de référence | GeoPackage |
 | Profil développé | `speleotools:profildeveloppe` | MNT, polyligne, pas | CSV |
 | Drapage sur le MNT | `speleotools:drapagemnt` | MNT, polyligne, pas | polyligne 3D |
 
@@ -90,6 +94,10 @@ Rien, du point de vue du calcul : les deux appellent les mêmes fonctions de
 | `epaisseurroche` | [Epaisseur_roche.md](Epaisseur_roche.md) |
 | `visualisationsmnt` | [Visualisations_MNT.md](Visualisations_MNT.md) |
 | `dolines` | [Dolines.md](Dolines.md) |
+| `prospectionkarst` | [Prospection.md](Prospection.md) |
+| `prospectionnuage` | [Prospection_nuage.md](Prospection_nuage.md) |
+| `coupecavite` | [Coupe_speleo.md](Coupe_speleo.md) |
+| `reorienter` | [Reorienter.md](Reorienter.md) |
 | `profildeveloppe` | [Profils.md](Profils.md), mode développé |
 | `drapagemnt` | ci-dessous |
 
@@ -110,9 +118,10 @@ ou fabriquer une ligne de sol 3D pour une vue 3D de QGIS.
 
 ### Ce qui n'est pas exposé
 
-L'onglet **Topo ancienne** et l'**import Therion** n'ont pas d'équivalent Processing :
-le premier est interactif par nature (clics de calage, tracé à la main), le second
-enchaîne des algorithmes déjà tous disponibles individuellement dans la boîte à outils.
+Les onglets **Therion**, **Import Therion**, **Topo ancienne** et **Coupe géologique**
+n'ont pas d'équivalent Processing : ils pilotent des fichiers ou un tracé à la main. Pour
+compiler plusieurs cavités d'un coup, voir *Compiler un dossier* dans
+l'[onglet Therion](Therion.md).
 Le **profil projeté** n'y est pas non plus, sa ligne de coupe dépendant d'un choix
 visuel d'emprise ; en lot, tracer les lignes de coupe voulues et utiliser le profil
 développé.

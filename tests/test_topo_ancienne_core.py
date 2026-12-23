@@ -178,11 +178,22 @@ import speleo_encoding as senc
 def _fake_shp(tmpdir, name, dbf_bytes, cpg=None, ldid=0x00):
     import os
     base = os.path.join(str(tmpdir), name)
+    # un vrai DBF : un champ de texte, un enregistrement
+    n = len(dbf_bytes)
     header = bytearray(32)
     header[0] = 0x03
+    header[1:4] = bytes((126, 12, 23))
+    header[4:8] = (1).to_bytes(4, "little")
+    header[8:10] = (65).to_bytes(2, "little")
+    header[10:12] = (n + 1).to_bytes(2, "little")
     header[29] = ldid
+    champ = bytearray(32)
+    champ[0:3] = b"NOM"
+    champ[11:12] = b"C"
+    champ[16] = n
     with open(base + ".dbf", "wb") as fh:
-        fh.write(bytes(header) + dbf_bytes)
+        fh.write(bytes(header) + bytes(champ) + b"\r" + b" " + dbf_bytes
+                 + b"\x1a")
     open(base + ".shp", "wb").close()
     if cpg is not None:
         with open(base + ".cpg", "w", encoding="ascii") as fh:
@@ -239,3 +250,26 @@ def test_encodage_cpg_mensonger(tmp_path):
     shp = _fake_shp(tmp_path, "m", "Méandre étroit".encode("cp1252"), cpg="UTF-8", ldid=0x03)
     enc, why = senc.detect_dbf_encoding(shp)
     assert enc == "cp1252" and "dément" in why or "ne le sont pas" in why
+
+
+def test_encodage_ne_se_laisse_pas_tromper_par_l_en_tete(tmp_path):
+    """Un octet de longueur > 127 n'est pas du texte (défaut de la 1.7)."""
+    nom = ("Trou d'Été " + "x" * 200).encode("utf-8")
+    shp = _fake_shp(tmp_path, "long", nom, ldid=0x57)
+    assert senc.detect_dbf_encoding(shp)[0] == "UTF-8"
+
+
+def test_encodage_texte_coupe_au_milieu_d_un_caractere(tmp_path):
+    coupe = "Réseau de l'été".encode("utf-8")[:-1]
+    assert coupe[-1] > 127
+    shp = _fake_shp(tmp_path, "coupe", coupe, ldid=0x57)
+    assert senc.detect_dbf_encoding(shp)[0] == "UTF-8"
+
+
+def test_therion_cartesian_compense_la_convergence():
+    """Sans cette ligne, Therion tourne le réseau (5,6° en Savoie en 1972)."""
+    br = [[dict(nom="E", x=905000, y=6460000, z=1400),
+           dict(nom="1", x=905100, y=6460000, z=1390)]]
+    txt = c.therion_centreline("g", br, "EPSG:2154", convergence=1.92)
+    i, j = txt.index("declination 1.9200 degrees"), txt.index("data cartesian")
+    assert i < j

@@ -3,6 +3,8 @@ __pycache__/
 .vscode/
 .idea/
 *.log
-*.zip
-build/
+*.bak
 .pytest_cache/
+build/
+*.zip
+Claude outputs/

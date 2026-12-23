@@ -3,7 +3,7 @@ from qgis.core import (
     QgsGeometry, QgsPointXY, QgsPoint, QgsDistanceArea, QgsMessageLog, Qgis,QgsWkbTypes,QgsVectorFileWriter,QgsApplication,QgsRasterLayer,
     QgsCoordinateTransform,
     QgsCoordinateReferenceSystem)
-from .speleo_compat import TYPE_INT, TYPE_DOUBLE, field as _field
+from .speleo_compat import TYPE_INT, TYPE_DOUBLE, field as _field, nom_crs
 
 import processing
 from processing.core.Processing import Processing
@@ -78,8 +78,16 @@ def iter_thickness_points(dem_layer, cave_layer, dedup=True, feedback=None):
 
     Les points sont reprojetés dans le SCR du MNT pour l'échantillonnage ;
     la géométrie renvoyée reste dans le SCR de la couche cavité.
+
+    `dedup` ne garde qu'un point par case de 10 cm : le plus HAUT de la
+    cavité. Dans un puits, c'est lui qui donne l'épaisseur de roche ; prendre
+    le premier rencontré pouvait rendre la profondeur du fond.
+    Les entités marquées `_SURFACE` par Therion sont écartées : une visée
+    extérieure n'a pas de roche au-dessus d'elle.
     """
-    seen = set()
+    seen = {}
+    i_surface = next((i for i, f in enumerate(cave_layer.fields())
+                      if f.name().upper() == "_SURFACE"), None)
     xform = None
     if cave_layer.crs().isValid() and cave_layer.crs() != dem_layer.crs():
         xform = QgsCoordinateTransform(cave_layer.crs(), dem_layer.crs(),
@@ -87,6 +95,8 @@ def iter_thickness_points(dem_layer, cave_layer, dedup=True, feedback=None):
     for feat in cave_layer.getFeatures():
         if feedback is not None and feedback.isCanceled():
             return
+        if i_surface is not None and str(feat.attributes()[i_surface]) == "1":
+            continue
         geom = feat.geometry()
         if geom is None or geom.isEmpty():
             continue
@@ -103,12 +113,6 @@ def iter_thickness_points(dem_layer, cave_layer, dedup=True, feedback=None):
             # dédoublonnage par grille de 10 cm, dans le SCR du MNT : en
             # degrés, un arrondi à 0,1 confondrait des points distants de km
             pt_dem = xform.transform(pt) if xform is not None else pt
-            if dedup:
-                key = (round(pt_dem.x(), 1), round(pt_dem.y(), 1))   # 10 cm
-                if key in seen:
-                    continue
-                seen.add(key)
-
             surf_elev = sample_raster_at_point(dem_layer, pt_dem)
             try:
                 cave_elev = float(v.z()) if v.is3D() and not math.isnan(v.z()) else None
@@ -118,7 +122,15 @@ def iter_thickness_points(dem_layer, cave_layer, dedup=True, feedback=None):
                 cave_elev = layer_feature_elevation(feat)
             if surf_elev is None or cave_elev is None:
                 continue
-            yield (pt, surf_elev, cave_elev, surf_elev - cave_elev, feat.id())
+            ligne = (pt, surf_elev, cave_elev, surf_elev - cave_elev, feat.id())
+            if not dedup:
+                yield ligne
+                continue
+            key = (round(pt_dem.x(), 1), round(pt_dem.y(), 1))       # 10 cm
+            if key not in seen or cave_elev > seen[key][2]:
+                seen[key] = ligne
+    for ligne in seen.values():
+        yield ligne
 
 
 def as_layer(obj, name="couche"):
@@ -172,6 +184,9 @@ def compute_thickness(dem_layer, cave_layer, out_path=None, layer_name="Thicknes
 
     mem_layer = QgsVectorLayer("Point?crs=" + (cave_layer.crs().authid() or dem_layer.crs().authid()),
                                "thickness_points", "memory")
+    # un système sans code EPSG serait perdu dans l'adresse ci-dessus
+    mem_layer.setCrs(cave_layer.crs() if cave_layer.crs().isValid()
+                     else dem_layer.crs())
     mem_dp = mem_layer.dataProvider()
     mem_dp.addAttributes(fields)
     mem_layer.updateFields()
@@ -179,7 +194,7 @@ def compute_thickness(dem_layer, cave_layer, out_path=None, layer_name="Thicknes
     if cave_layer.crs() != dem_layer.crs():
         QgsMessageLog.logMessage(
             "Épaisseur : couche cavité en %s, MNT en %s — reprojection des points."
-            % (cave_layer.crs().authid(), dem_layer.crs().authid()),
+            % (nom_crs(cave_layer.crs()), nom_crs(dem_layer.crs())),
             "SpeleoTools", Qgis.Info)
 
     da = QgsDistanceArea()
@@ -394,6 +409,7 @@ def create_profile_from_line(dem_layer, line_layer, spacing=None, output_path=No
     crs_authid = dem_crs.authid()
     geom_type = f"LineStringZ?crs={crs_authid}"
     out_layer = QgsVectorLayer(geom_type, "profiles", "memory")
+    out_layer.setCrs(dem_crs)           # même s'il n'a pas de code EPSG
     pr = out_layer.dataProvider()
     fields = QgsFields()
     fields.append(_field("orig_id", TYPE_INT))
@@ -660,6 +676,8 @@ def _add_to_mnt_group(path, name, dem_crs, add_to_project=True):
     'name' est utilisé comme nom d'affichage dans le panneau des couches."""
     if not path or not os.path.exists(path):
         return None
+    if not add_to_project:
+        return None          # le fichier est écrit ; rien à cacher au projet
     rl = QgsRasterLayer(path, name, "gdal")
     if not rl.isValid():
         return None

@@ -15,6 +15,8 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 
 FICHES = [
     ("Notice.md", None),
+    ("Prise_en_main.md", "prise-en-main"),
+    ("Therion.md", "therion"),
     ("Import_Therion.md", "import-therion"),
     ("Epaisseur_roche.md", "epaisseur-roche"),
     ("Profils.md", "profils"),
@@ -24,9 +26,11 @@ FICHES = [
     ("Prospection_nuage.md", "prospection-nuage"),
     ("Coupe_geologique.md", "coupe-geologique"),
     ("Coupe_speleo.md", "coupe-speleo"),
+    ("Reorienter.md", "reorienter"),
     ("Topo_ancienne.md", "topo-ancienne"),
     ("Calage.md", "calage"),
     ("Processing.md", "processing"),
+    ("Options_thconfig.md", "options-thconfig"),
 ]
 
 ANCRES = dict((nom, ancre) for nom, ancre in FICHES if ancre)

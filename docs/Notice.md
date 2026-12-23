@@ -14,12 +14,18 @@ défaut, algorithmes appelés — pour qu'aucun résultat ne sorte d'une boîte 
 
 | Outil | Fiche |
 | --- | --- |
+| **Prise en main rapide** | [Prise_en_main.md](Prise_en_main.md) |
+| Projets Therion : créer, régler, compiler, charger | [Therion.md](Therion.md) |
+| — toutes les options du thconfig | [Options_thconfig.md](Options_thconfig.md) |
 | Import des exports Therion | [Import_Therion.md](Import_Therion.md) |
 | Épaisseur de roche | [Epaisseur_roche.md](Epaisseur_roche.md) |
 | Profils topographiques (projeté, développé) | [Profils.md](Profils.md) |
 | Visualisations MNT (prospection) | [Visualisations_MNT.md](Visualisations_MNT.md) |
 | Détection de dolines | [Dolines.md](Dolines.md) |
 | Prospection karstique | [Prospection.md](Prospection.md) |
+| Prospection sur nuage de points | [Prospection_nuage.md](Prospection_nuage.md) |
+| Coupe de cavité, avec le terrain | [Coupe_speleo.md](Coupe_speleo.md) |
+| Réorienter un plan ou une coupe | [Reorienter.md](Reorienter.md) |
 | Coupe géologique | [Coupe_geologique.md](Coupe_geologique.md) |
 | Topo ancienne (plan + coupe → 3D) | [Topo_ancienne.md](Topo_ancienne.md) |
 | — calage des scans (guide détaillé) | [Calage.md](Calage.md) |
@@ -33,11 +39,11 @@ ou menu `Extensions → SpeleoTools`) et ajoute un groupe **SpeleoTools** à la 
 outils de traitement.
 
 Seul **numpy** est nécessaire, et il est fourni avec QGIS. Les autres paquets sont
-optionnels ; le plugin les vérifie au démarrage et propose de les installer
-(`Extensions → SpeleoTools → Vérifier les dépendances`) :
+optionnels et s'installent par `Extensions → SpeleoTools → Vérifier les dépendances` :
 
 | Complément | Sert à | Sans lui |
 | --- | --- | --- |
+| [Therion](https://therion.speleo.sk) | onglet Therion | les autres onglets fonctionnent |
 | rvt-py | SVF, ouverture, SLRM, VAT | ombrage et pente restent calculés par GDAL |
 | SAGA ou GRASS | comblement des dépressions (dolines) | message explicite, le reste fonctionne |
 | scipy | lissage du VAT | VAT non lissé |
@@ -91,6 +97,13 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | Fichier | Contenu |
 | --- | --- |
 | `speleo_tools.py` | fenêtre à onglets, enchaînement des traitements, profils, import Therion |
+| `therion_core.py` | thconfig, projets, longueurs, journal de Therion (sans QGIS) |
+| `therion_options.py` | catalogue des options du thconfig, d'où vient la fiche |
+| `therion_tab.py` | onglet Therion |
+| `gabarits_therion/` | modèles de projet |
+| `coupe_speleo_core.py`, `coupe_speleo_qgis.py` | coupe de cavité : calcul, puis couches |
+| `karst_nuage.py`, `karst_nuage_qgis.py` | prospection sur nuage : calcul, puis lecture et couches |
+| `dessin_reorienter.py` | rotation et miroir d'un dessin |
 | `speleo_utils.py` | calculs sans interface : épaisseur, échantillonnage, visualisations MNT, dolines |
 | `karst_core.py` | calculs de la prospection karstique (sans QGIS, donc testables seuls) |
 | `karst_prospection.py` | prospection karstique : lecture du MNT, écriture des couches |
@@ -101,7 +114,7 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | `speleo_provider.py` | algorithmes de la boîte à outils Processing |
 | `speleo_compat.py` | compatibilité QGIS 3 / QGIS 4 pour les types de champs |
 | `speleo_encoding.py` | détection de l'encodage des attributs d'un shapefile |
-| `tests/` | `pytest` hors QGIS + deux scripts de bout en bout dans QGIS |
+| `tests/` | `pytest` hors QGIS, scripts de bout en bout dans QGIS, et de vrais exports Therion |
 
 Les tests servent aussi de documentation exécutable : ils montrent, sur des données
 fabriquées dont on connaît la réponse, ce que chaque fonction est censée rendre.

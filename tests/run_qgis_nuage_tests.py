@@ -39,8 +39,9 @@ from osgeo import gdal, osr
 from qgis.core import (
     QgsApplication, QgsCoordinateReferenceSystem, QgsFeature, QgsField,
     QgsFields, QgsGeometry, QgsLineString, QgsPoint, QgsProcessingContext,
-    QgsProcessingFeedback, QgsPointCloudLayer, QgsProject, QgsRasterLayer,
-    QgsVectorLayer,
+    QgsProcessingFeedback, QgsPointCloudLayer,
+    QgsPointXY, QgsProject,
+    QgsRasterLayer, QgsVectorLayer,
 )
 from qgis.PyQt.QtCore import QVariant
 import processing
@@ -184,14 +185,29 @@ class Journal(QgsProcessingFeedback):
         journal.append(texte)
 
 
-processing.run(
+petit = processing.run(
     "speleotools:prospectionnuage",
-    {"NUAGE": nuage, "BLOC": 250.0, "LIMITE": 500,
+    {"NUAGE": nuage, "BLOC": 250.0, "LIMITE": 3000,
      "TROUS": "TEMPORARY_OUTPUT", "MINIMA": "TEMPORARY_OUTPUT",
      "SURPLOMBS": "TEMPORARY_OUTPUT"},
     context=contexte, feedback=Journal())
-assert any("limite" in t for t in journal), journal[-3:]
-print("✔ la troncature à la limite de points est signalée dans le journal")
+n_petit = couche(petit["TROUS"]).featureCount()
+assert n_petit == 3, n_petit
+assert any("relue en quatre parts" in t for t in journal), journal[-3:]
+print("✔ lecture par parts de 3 000 points : mêmes 3 trous, aucun point perdu")
+
+from SpeleoTools import karst_nuage_qgis as knq   # noqa: E402
+entier = knq.lire_points(nuage, None, limite=0)
+parts = knq.lire_points(nuage, None, limite=3000)
+assert entier["x"].size == parts["x"].size, (entier["x"].size, parts["x"].size)
+un = os.path.join(WORK, "un_bloc.tif"); huit = os.path.join(WORK, "blocs.tif")
+knq.ecrire_mnt(nuage, un, taille_pixel=0.5)
+knq.ecrire_mnt(nuage, huit, taille_pixel=0.5, cote_bloc=15.0, rayon_max=None)
+a = gdal.Open(un).ReadAsArray(); b = gdal.Open(huit).ReadAsArray()
+commun = (a > -9999) & (b > -9999)
+assert a.shape == b.shape and commun.mean() > 0.9
+assert np.abs(a - b)[commun].max() < 0.02, np.abs(a - b)[commun].max()
+print("✔ MNT écrit en 9 blocs identique au MNT en un seul bloc")
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -333,6 +349,49 @@ assert not galeries.crs().isValid(), galeries.crs().authid()
 assert stations_out.crs().authid() == "EPSG:2154", stations_out.crs().authid()
 print("✔ coupe sans CRS, stations en EPSG:2154 : la confusion est évitée")
 
+# ── échelle verticale distincte, comme sur les planches de club ──────
+# « Echelle horizontale 1/5 000, echelle verticale 1/2 500 » : une coupe
+# developpee se dessine couramment avec une exageration, et ses cotes se
+# comptent depuis l'entree.
+resultat_exag = processing.run(
+    "speleotools:coupecavite",
+    {"VISEES": couche_visees, "STATIONS": couche_stations, "MNT": dem,
+     "MODE": 0, "RAYON": 15.0, "EXAGERATION": 2.0, "ORIGINE_Z": 1,
+     "GALERIES": "TEMPORARY_OUTPUT", "TERRAIN": "TEMPORARY_OUTPUT",
+     "LIAISONS": "TEMPORARY_OUTPUT", "STATIONS_OUT": "TEMPORARY_OUTPUT"},
+    context=contexte, feedback=retour)
+galeries_e = couche(resultat_exag["GALERIES"], "galeries_exag")
+stations_e = couche(resultat_exag["STATIONS_OUT"], "stations_exag")
+
+
+def etendue_y(c):
+    ys = [p.y() for f in c.getFeatures() for p in f.geometry().vertices()]
+    return min(ys), max(ys)
+
+
+y1 = etendue_y(galeries)
+y2 = etendue_y(galeries_e)
+assert abs((y2[1] - y2[0]) - 2.0 * (y1[1] - y1[0])) < 0.01, (y1, y2)
+print("✔ exageration ×2 : amplitude verticale %.1f m -> %.1f m"
+      % (y1[1] - y1[0], y2[1] - y2[0]))
+
+# l'entree est a zero, et tout le reste en dessous : les cotes se lisent
+# comme sur la planche de 1978 (+35, +70, +122 depuis l'entree)
+entree = [f for f in stations_e.getFeatures() if f["nom"] == "E1"][0]
+assert abs(entree["z_relatif_m"]) < 1e-6, entree["z_relatif_m"]
+assert max(f["z_relatif_m"] for f in stations_e.getFeatures()) <= 1e-6
+assert entree["z_m"] > 1000.0          # l'altitude reelle reste dans la table
+assert abs(y2[1]) < 1e-6               # le zero du dessin est bien l'entree
+print("✔ zero a l'entree : cote 0,0 m pour E1, altitude reelle %.1f m "
+      "conservee en attribut" % entree["z_m"])
+
+# chaque entite porte de quoi relire sa geometrie
+f = next(galeries_e.getFeatures())
+assert f["exageration"] == 2.0 and f["z_origine_m"] > 1000.0, \
+    (f["exageration"], f["z_origine_m"])
+print("✔ exageration et origine inscrites dans chaque entite (×%.0f, %.1f m)"
+      % (f["exageration"], f["z_origine_m"]))
+
 # ── sans champ de station : la topologie vient de la géométrie ───────
 sans_champs = QgsVectorLayer("LineStringZ?crs=EPSG:2154", "nues", "memory")
 sans_champs.dataProvider().addFeatures(
@@ -376,7 +435,7 @@ terrain3 = couche(resultat3["TERRAIN"], "terrain3")
 stations3 = couche(resultat3["STATIONS_OUT"], "stations3")
 assert galeries3.featureCount() >= 5, galeries3.featureCount()
 assert terrain3.featureCount() == 1, terrain3.featureCount()
-ecarts = [f["relief_m"] for f in stations3.getFeatures()]
+ecarts = [f["ecart_m"] for f in stations3.getFeatures()]
 assert max(ecarts) <= 40.0 + 1e-6, max(ecarts)
 print("✔ coupe projetée sur trace brisée : %d tronçon(s), couloir de 40 m "
       "respecté (écart max %.1f m)" % (galeries3.featureCount(), max(ecarts)))

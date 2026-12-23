@@ -576,16 +576,18 @@ def therion_centreline(survey_name, branches, crs_authid=None, title=None,
     """Construit le texte d'un fichier .th.
 
     branches : liste de listes de stations (dict nom, x, y, z, source).
-    Les données sont écrites en style « cartesian » (dx, dy, dz) pour
-    éviter toute ambiguïté de déclinaison magnétique.
     date     : date du levé d'origine (écrite si au format Therion)
     team     : liste de noms (topographes d'origine)
     header   : lignes de métadonnées écrites en commentaire
-    style    : 'cartesian' (dx, dy, dz — aucune ambiguïté de déclinaison) ou
-               'normal' (longueur, azimut, pente : spéléométrie lisible)
-    convergence : convergence des méridiens γ (°), utilisée en style 'normal'
-               pour convertir les gisements en azimuts vrais (azimut = G + γ),
-               le fichier déclarant alors « declination 0 »"""
+    style    : 'cartesian' (dx, dy, dz) ou 'normal' (longueur, azimut,
+               pente : spéléométrie lisible)
+    convergence : convergence des méridiens γ (°), indispensable dans les deux
+               styles. Therion rapporte toute direction au nord géographique,
+               y compris des dx, dy : avec un `cs` et une date, il fait
+               tourner le réseau de la déclinaison du jour et de γ (5,6° en
+               Savoie pour 1972). En 'normal' on écrit donc des azimuts
+               vrais, G + γ, avec « declination 0 » ; en 'cartesian' on
+               compense par « declination γ ». Vérifié avec Therion 6.2.0."""
     sname = therion_station_name(survey_name, "topo_ancienne")
     lines = ["encoding utf-8",
              "# Généré par SpeleoTools — numérisation de topographie ancienne"]
@@ -615,6 +617,9 @@ def therion_centreline(survey_name, branches, crs_authid=None, title=None,
         lines.append("    declination 0.0 degrees")
         lines.append("    data normal from to length compass clino")
     else:
+        lines.append("    # dx, dy rapportés à la grille : la convergence des "
+                     "méridiens est compensée ici")
+        lines.append("    declination %.4f degrees" % convergence)
         lines.append("    data cartesian from to easting northing altitude")
     for bi, br in enumerate(branches):
         if len(br) < 2:

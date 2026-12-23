@@ -1,6 +1,6 @@
 ---
 title: Coupe de cavité
-nav_order: 9
+nav_order: 7
 ---
 
 # Coupe de cavité
@@ -24,10 +24,11 @@ y =         Z − Z_max
 ```
 
 L'origine n'est donc pas une station : c'est le coin nord-ouest de l'emprise
-des données, et le zéro des altitudes est la station la plus haute. Notre
-version prend son abscisse le long d'une trace dessinée dans QGIS et garde les
-altitudes réelles ; `coupe_speleo_core.elevation_therion()` reproduit la
-formule de Therion pour qui veut se caler sur un dessin existant.
+des données, et le zéro des altitudes est la station la plus haute. Dans un
+export pour SIG, Therion revient aux coordonnées réelles :
+`x = cos(a)·E − sin(a)·N`. L'outil propose les deux façons de projeter : le
+long d'une **trace** dessinée dans QGIS, ou selon un **azimut**, dans le repère
+de Therion, pour se superposer à son dessin.
 
 **La coupe développée** n'est pas une projection du tout. Son abscisse
 s'accumule visée après visée (`thdb1d.cxx`) :
@@ -66,6 +67,12 @@ Une couche de **visées en lignes 3D** — un export Therion (`shots3d`), un
 export vectoriel d'un autre logiciel, ou une saisie maison. Un MNT est
 facultatif : sans lui, la coupe sort sans profil de terrain.
 
+**Avec Therion**, le plus simple est l'onglet [Therion](Therion.md), bouton
+**Coupe + terrain…**, qui remplit tout. À la main, il faut `shots3d` et
+`stations3d` (`export model -fmt esri`), et pour garder vos `extend`,
+`lines2d` et `points2d` de la coupe (`export map -projection extended -fmt
+esri`).
+
 L'outil s'appelle depuis la boîte à outils Processing :
 `SpeleoTools → Coupes → Coupe de cavité (développée ou projetée)`.
 
@@ -76,11 +83,22 @@ L'outil s'appelle depuis la boîte à outils Processing :
   reconstruite en rapprochant les extrémités qui coïncident à un centimètre
   près — une couche de visées porte toujours sa topologie dans sa géométrie.
   On perd alors les vrais noms, et avec eux le drapeau d'entrée.
-- **Stations** : couche facultative qui apporte les drapeaux de Therion
-  (`ent` entrée, `spr` source, `sin` perte, `dol` doline, `dig`
-  désobstruction, `air` courant d'air, `ove` surplomb, `arc` arche). Sans
-  elle, pas de drapeau d'entrée, donc un départ choisi sur un cul-de-sac.
-- **Mode** : développée ou projetée.
+  Sur un export Therion ces champs sont ignorés : `_FROM` et `_TO` sont des
+  numéros internes, différents de part et d'autre d'un `equate`.
+- **Stations** : donne les noms et les drapeaux (entrée, continuation, point
+  fixe). Sans elle, pas d'entrée connue, donc un départ choisi sur un
+  cul-de-sac.
+- **Coupe développée de Therion, lignes et points** (mode développé) : les
+  couches `lines2d` et `points2d` de sa coupe. Le départ, la gauche et la
+  droite sont alors les siens.
+- **Fond XVI de la coupe développée** : le fond de dessin que Therion prépare
+  pour xtherion. **À donner dès que la cavité a des dessins** : la coupe pour SIG
+  ne contient alors que les stations dessinées, le XVI toute la polygonale. Il
+  passe avant les lignes ; les points servent encore à le caler sur le dessin.
+- **Mode** : développée, projetée sur une trace, ou projetée selon un azimut.
+- **Direction de visée** (mode azimut) : l'angle de `[elevation α]`. Le terrain
+  y est une bande : le plus bas et le plus haut sol rencontrés sur toute la
+  profondeur de la cavité dans cette direction.
 - **Trace** (mode projeté) : la polyligne de coupe, qui peut être **brisée** —
   trois ou quatre segments qui suivent la direction générale du réseau, là où
   Therion n'offre qu'un plan unique.
@@ -89,6 +107,24 @@ L'outil s'appelle depuis la boîte à outils Processing :
   un trait passant par un point qu'elle n'a jamais occupé.
 - **Station de départ** (mode développé) : vide = la règle de Therion.
 - **Rayon d'échantillonnage du terrain** : 15 m par défaut.
+- **Exagération verticale** : étire l'ordonnée. Une coupe développée se
+  dessine couramment avec une échelle verticale distincte de l'horizontale —
+  la planche de la grotte de la Folatière (Spéléo Club de Savoie, 1978) porte
+  « échelle horizontale 1/5 000, échelle verticale 1/2 500 », soit ×2. Sur une
+  cavité de 300 m de développement et 30 m de dénivelé, sans exagération le
+  dessin est un trait plat.
+- **Origine des ordonnées** : altitudes réelles, ou zéro à l'entrée. La
+  seconde est la convention des planches de club — « niveau de l'entrée
+  ± 0 m » — et les cotes se lisent alors en +35, +70, +122. L'entrée est la
+  station portant le drapeau `ent`, la plus haute s'il y en a plusieurs ; à
+  défaut la station de départ, et le journal le dit.
+
+Les deux réglages sont **inscrits dans chaque entité** (`exageration`,
+`z_origine_m`), et l'altitude réelle de chaque station reste dans sa table
+(`z_m`, plus `z_relatif_m`). Une ordonnée exagérée est une mesure fausse si
+l'on ignore le facteur, et une cote comptée depuis l'entrée n'est pas une
+altitude : les planches anciennes l'écrivaient à la main dans un coin, ici
+l'information voyage avec la géométrie.
 
 ### La station de départ
 
@@ -108,7 +144,7 @@ journal laquelle il a prise et pourquoi :
 | **Galeries** | coupe | les visées, avec longueur, dénivelé, pente, brin |
 | **Terrain** | coupe | trois lignes par brin : minimum, médiane, maximum |
 | **Liaisons** | coupe | les traits entre exemplaires d'une station dupliquée |
-| **Stations** | **réel** | nom, abscisse, altitude, brin, épaisseur de roche médiane et minimale, amplitude du relief |
+| **Stations** | **réel** | nom, abscisse, altitude, brin, épaisseur de roche médiane et minimale, amplitude du relief (`relief_m`) ; en projection, distance au plan de coupe (`ecart_m`) |
 
 Les trois premières sont dans le repère de la coupe — x une abscisse en
 mètres, y une altitude — et sortent **sans système de coordonnées**. C'est
@@ -128,36 +164,58 @@ décrivent pas la galerie et fausseraient aussi bien le déroulement que le
 comptage des culs-de-sac. Un puits n'avance donc le ruban d'aucun mètre, et
 garde son dénivelé intact.
 
-Les sens et les ratios se règlent visée par visée, avec la sémantique de
-Therion — `gauche`, `droite`, `inverse`, `vertical`, ratio de 0 à 2 sur la
-seule horizontale — et, comme chez lui, une consigne vaut pour la visée **puis
-pour toute la suite de la branche**.
+Sans la coupe de Therion, tout se déroule vers la droite. À une jonction, c'est
+la **branche la plus longue** qui continue tout droit ; Therion, lui, suit
+l'ordre des visées dans les données.
 
-Une seule différence assumée : **à une jonction, c'est la branche la plus
-longue qui continue tout droit**. Therion prend la première rattachée au
-départ, ce qui hache souvent la galerie principale en morceaux.
+Un réseau en plusieurs morceaux sans visée commune est déroulé morceau par
+morceau, côte à côte, et le journal le dit.
 
 Une boucle duplique la station de fermeture, comme chez Therion, et la
 duplication est rendue à l'appelant pour qu'on trace le trait de liaison
 plutôt que de faire semblant.
 
-### 2. Ce que les exports ne transportent pas
+### 2. Reprendre la coupe de Therion
 
-Ni l'export SQL de Therion (`export database -fmt sql`, quatre tables utiles :
-STATION, STATION_FLAG, SHOT, SHOT_FLAG) ni un export vectoriel ne portent les
-directives `extend`. Le déroulement est donc le nôtre, et les sens s'imposent
-depuis QGIS. Retrouver un dessin Therion à l'identique demanderait de lire les
-fichiers `.th` eux-mêmes.
+Ni l'export 3D ni l'export SQL ne portent les directives `extend`. En revanche
+Therion sait exporter sa coupe développée elle-même, où tout est déjà réglé.
+Reste à savoir quelle station est à chaque bout de chaque trait, pour aller
+chercher le sol à son aplomb : les traits n'ont pas de nom.
 
-`coupe_speleo_core.lire_sql()` lit cet export SQL, avec un vrai analyseur :
-Therion double les apostrophes et écrit `NULL` pour une chaîne vide, si bien
-qu'un découpage sur les virgules casserait sur un nom comme
-`Trou d'Aval, bas`.
+`coupe_depuis_therion()` rapproche chaque trait d'une visée par les altitudes
+de ses deux bouts, puis par sa longueur horizontale, et départage les visées
+jumelles par le nom des stations dessinées. Le journal donne le compte :
+« 366 visées sur 366 reprises ».
+
+Dès qu'il y a des scraps, l'export pour SIG s'arrête aux stations dessinées : sur
+un gouffre dont la coupe n'est dessinée qu'en partie, il ne porte que 126 visées
+sur 366. Le fond XVI les a toutes. Il compte en pixels :
+`lire_coupe_xvi()` le convertit par sa grille, le cale en altitude par le nom des
+stations et en abscisse sur le dessin. Les deux tombent d'accord au centimètre.
+
+Le journal compare aussi l'altitude des entrées et des points fixes à tout le
+terrain alentour, et signale celles qui en sortent de plus d'un mètre.
+
+Portée d'un `extend`, vérifiée avec Therion 6.2.0 :
+
+| Écriture | Portée |
+| --- | --- |
+| `extend left` | les visées suivantes du fichier |
+| `extend left 3` | la visée qui arrive à la station 3 **et toute la suite** |
+| `extend left 2 3` | la visée 2-3 **seulement** |
+
+Jusqu'à la version 1.7, cette fiche disait à tort que la consigne posée sur une
+visée se propageait.
+
+`coupe_speleo_core.lire_sql()` lit l'export SQL de Therion pour qui veut s'en
+servir en Python ; aucun outil du plugin ne l'utilise. En 6.2.0 cet export ne
+signale pas les antennes.
 
 ### 3. Échantillonnage du terrain
 
 Le MNT est lu une fois en mémoire et interpolé bilinéairement : une coupe
-interroge le terrain des milliers de fois. Autour de chaque station, on
+interroge le terrain des milliers de fois. S'il est dans un autre système de
+coordonnées que les visées, les points sont reprojetés. Autour de chaque station, on
 échantillonne le centre et une couronne du rayon demandé, puis on garde le
 minimum, la médiane et le maximum.
 

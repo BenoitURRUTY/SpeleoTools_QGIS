@@ -38,6 +38,7 @@ CHAMPS = [
     ("pente_interne", TYPE_DOUBLE, 0), ("alt_fond_m", TYPE_DOUBLE, 0),
     ("alt_deversoir_m", TYPE_DOUBLE, 0), ("bv_effectif_m2", TYPE_DOUBLE, 0),
     ("bv_topo_m2", TYPE_DOUBLE, 0), ("n_pixels", TYPE_INT, 0),
+    ("inclinaison", TYPE_DOUBLE, 0),
     ("profil", TYPE_STRING, 80), ("profil_version", TYPE_STRING, 20),
 ]
 
@@ -275,12 +276,22 @@ def prospecter(couche_mnt, profil=None, bassins=True, seuil_bv_m2=2000.0,
         mesure["note"] = resultat["note"]
         mesure["raisons"] = kc.raisons_courtes(resultat)
         mesure["detail_note"] = resultat["detail"]
+        if mesure["type"] == "falaise":     # gardée, mais en fin de liste
+            mesure["note"] *= 0.1
+            mesure["raisons"] = (
+                "terrain alentour incliné de %.0f° : sans doute une marche de "
+                "falaise du MNT, pas un creux" % mesure["inclinaison_deg"])
     mesures.sort(key=lambda m: -m["note"])
 
     dire("Candidats notés : %d. Types : %s."
          % (len(mesures), ", ".join(
              "%s=%d" % (t, sum(1 for m in mesures if m["type"] == t))
              for t in sorted({m["type"] for m in mesures}))))
+
+    falaises = sum(m["type"] == "falaise" for m in mesures)
+    if falaises:
+        dire("%d sont des marches de falaise : gardées en fin de classement."
+             % falaises)
 
     geometries = polygoniser(np.where(np.isin(labels, gardees), labels, 0),
                              gt, projection)
@@ -318,7 +329,8 @@ def attributs(mesure, profil):
         arrondi(mesure["altitude_deversoir_m"]),
         arrondi(mesure.get("bassin_effectif_m2"), 1),
         arrondi(mesure.get("bassin_topo_m2"), 1),
-        int(mesure["n_pixels"]), profil.get("nom", ""),
+        int(mesure["n_pixels"]), arrondi(mesure.get("inclinaison_deg"), 1),
+        profil.get("nom", ""),
         str(profil.get("version", "")),
     ]
 

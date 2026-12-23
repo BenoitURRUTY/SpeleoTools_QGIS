@@ -1,9 +1,9 @@
 [general]
 name=SpeleoTools
-qgisMinimumVersion=3.10
+qgisMinimumVersion=3.22
 qgisMaximumVersion=3.99
-description=Outils spéléo et karst pour QGIS : import Therion, épaisseur roche, profils, prospection sur MNT et sur nuage de points, coupes de cavité avec profil de terrain, topographies anciennes, coupes géologiques.
-version=1.6
+description=Outils spéléo et karst pour QGIS : projets Therion (création depuis un .th, thconfig, compilation), import Therion, épaisseur roche, profils, prospection sur MNT et sur nuage de points, coupes de cavité avec profil de terrain, réorientation des plans et des coupes, topographies anciennes, coupes géologiques.
+version=1.8.3
 author=Benoit Urruty
 email=b.urruty77@gmail.com
 about=Plugin QGIS pour la spéléologie.
@@ -18,6 +18,23 @@ experimental=False
 deprecated=False
 hasProcessingProvider=yes
 changelog=
+    1.8.3 - Prospection sur MNT huit fois plus rapide, marches de falaise
+          écartées de la tête du classement ; projets Therion avec gros MNT
+          ouverts sans attendre ; MNT sans code EPSG mieux gérés
+    1.8.2 - Therion : cherche la cause des boucles qui ferment mal ; import des
+          dessins réparé sur les gros réseaux ; stations 1.1 et 1.10 reconnues
+    1.8.1 - Essais sur de vraies cavités de Chartreuse : la coupe
+          reprend toute la polygonale même si elle n'est dessinée qu'en partie,
+          contrôle de l'altitude des entrées, réglages de prospection revus
+          d'après des entrées connues, lecture des nuages denses plus rapide
+    1.8 - Onglet Therion : créer un projet depuis un .th, régler le thconfig,
+          compiler, erreurs expliquées, boucles sur la carte, chargement du plan,
+          du modèle 3D et de la coupe ; décalage de toutes les longueurs ; coupe de
+          cavité reprenant celle de Therion. Corrections importantes : orientation
+          des .th de Topo ancienne, altitudes et puits perdus à l'import Therion,
+          épaisseur de roche dans les puits, nuages tronqués
+    1.7 - Réorienter un plan ou une coupe
+    1.6 - Prospection sur nuage de points, coupe de cavité avec le terrain
     1.5 - Prospection karstique : cuvettes fermées typées (gouffre, doline,
           effondrement, uvala), bassins d'alimentation effectif et topographique,
           classement par profil de recherche ; comblement des dépressions interne,

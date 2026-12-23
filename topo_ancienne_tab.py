@@ -1363,13 +1363,17 @@ class TopoAncienneMixin:
             team = [t for t in self.editTaAuthors.text().split(",") if t.strip()]
             style = "normal" if self.comboTaThStyle.currentIndex() == 1 else "cartesian"
             gamma = 0.0
+            try:
+                gamma = self._ta_grid_convergence(branches[0][0]["x"], branches[0][0]["y"])
+            except Exception as e:
+                self._talog("⚠ Convergence des méridiens inconnue (%s) : dans "
+                            "Therion, le réseau peut être tourné de 1 à 3°." % e)
             if style == "normal":
-                try:
-                    gamma = self._ta_grid_convergence(branches[0][0]["x"], branches[0][0]["y"])
-                except Exception:
-                    gamma = 0.0
                 self._talog("Therion : visées normales, azimuts = gisement %+.3f° "
                             "(convergence des méridiens), declination 0." % gamma)
+            else:
+                self._talog("Therion : dx, dy de la grille, declination %+.3f° "
+                            "pour compenser la convergence des méridiens." % gamma)
             txt = core.therion_centreline(safe, branches, self._ta_crs().authid() or None,
                                           title=self._ta_name(), date=self.editTaDate.text(),
                                           team=team, header=meta_lines,

@@ -17,10 +17,12 @@ from qgis.core import (
     QgsFeature, QgsFields, QgsField, QgsWkbTypes, QgsGeometry,
     QgsFeatureSink, QgsDistanceArea, QgsCoordinateTransformContext,
     QgsFeatureRequest, QgsMessageLog, Qgis, QgsVectorFileWriter,
-    QgsCoordinateTransform, QgsApplication
+    QgsCoordinateTransform, QgsApplication, QgsCoordinateReferenceSystem,
+    QgsExpression, QgsProcessingContext
 )
-from .speleo_compat import TYPE_INT, TYPE_DOUBLE, TYPE_STRING, field as _field
+from .speleo_compat import TYPE_INT, TYPE_DOUBLE, TYPE_STRING, field as _field, nom_crs
 from . import speleo_encoding as senc
+from .coupe_speleo_core import nom_abime
 
 import numpy as np
 import heapq
@@ -29,12 +31,17 @@ from .speleo_utils import *
 from .install_dependencies import requires
 from .topo_ancienne_tab import TopoAncienneMixin, PointCollectorTool
 from .coupe_geol_tab import CoupeGeologiqueMixin
+from .therion_tab import TherionMixin
 from .speleo_provider import SpeleoToolsProvider
+
+# Que faire d'une géométrie invalide pendant un traitement
+_GEOM_SANS_CONTROLE = QgsFeatureRequest.GeometryNoCheck
+_GEOM_ECARTER = QgsFeatureRequest.GeometrySkipInvalid
 
 # Charger l'interface .ui
 FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), 'speleo_dialog.ui'))
 
-class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
+class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
                         QtWidgets.QDialog, FORM_CLASS):
     def __init__(self, parent=None, iface=None):
         super(SpeleoToolsDialog, self).__init__(parent)
@@ -93,11 +100,14 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
         self.btnCgTableCouleurs.clicked.connect(self._cg_browse_table_couleurs)
 
         QgsProject.instance().layerWasAdded.connect(self.populate_layers)
-        QgsProject.instance().layersWillBeRemoved.connect(self.populate_layers)
+        QgsProject.instance().layersRemoved.connect(self.populate_layers)
         self._signals_connected = True
 
         # Pré-remplir les chemins de styles avec les QML du dossier styles_therion/
         self._prefill_style_paths()
+
+        # Onglet Therion, en tête : c'est par là que commence une cavité
+        self._th_init()
 
         # Message d’état initial
         self.textLog.setPlainText("SpeleoTools prêt à l'emploi.\n")
@@ -182,7 +192,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
         if not getattr(self, "_signals_connected", False):
             return
         for signal in (QgsProject.instance().layerWasAdded,
-                       QgsProject.instance().layersWillBeRemoved):
+                       QgsProject.instance().layersRemoved):
             try:
                 signal.disconnect(self.populate_layers)
             except (TypeError, RuntimeError):
@@ -190,6 +200,9 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
         self._signals_connected = False
 
     def closeEvent(self, event):
+        if not self._th_abandonner():
+            event.ignore()
+            return
         # l'outil de clic éventuellement actif ne doit pas survivre à la fenêtre
         try:
             tool = self.iface.mapCanvas().mapTool()
@@ -326,44 +339,40 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
     def _browse_thconfig(self):
         f, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Choisir un fichier .thconfig",
-            os.path.expanduser("~"), "Therion config (*.thconfig *.th);;Tous (*)")
+            os.path.expanduser("~"),
+            "Configuration Therion (*.thconfig thconfig thconfig.*);;Tous (*)")
         if f:
             self.editThconfigPath.setText(f)
 
     def _read_alpha_from_thconfig(self):
-        """Parse le fichier .thconfig et extrait l'angle de projection."""
-        import re
+        """Lit la direction de visée des coupes projetées du thconfig."""
+        from . import therion_core as tc
         path = self.editThconfigPath.text().strip()
         if not path or not os.path.isfile(path):
             QtWidgets.QMessageBox.warning(self, "Fichier introuvable",
                 "Sélectionnez d'abord un fichier .thconfig valide.")
             return
         try:
-            content = None
-            for enc in ("utf-8-sig", "utf-8", "cp1252", "ISO-8859-1"):
-                try:
-                    with open(path, 'r', encoding=enc) as f:
-                        content = f.read()
-                    break
-                except UnicodeDecodeError:
-                    continue
-            if content is None:
-                with open(path, 'r', encoding='utf-8', errors='replace') as f:
-                    content = f.read()
-            # Cherche : -projection [elevation XX] ou -projection [elevation XX.X]
-            match = re.search(
-                r'-projection\s+\[\s*elevation\s+([\d.]+)\s*\]', content)
-            if match:
-                alpha = float(match.group(1))
-                self.spinAlpha.setValue(alpha)
-                self._plog(f"α = {alpha}° lu depuis {os.path.basename(path)}")
-                # Basculer sur saisie manuelle pour montrer la valeur lue
-                self.radioAngleManual.setChecked(True)
-            else:
-                QtWidgets.QMessageBox.warning(self, "Angle introuvable",
-                    "Aucune ligne '-projection [elevation XX]' trouvée dans le fichier.")
+            exports = tc.Thconfig.lire(path).exports()
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Erreur lecture", str(e))
+            return
+        angles = []
+        for e in sorted(exports, key=lambda e: not e.actif):
+            a = tc.angle_projection(e.projection)
+            if a is not None and a not in angles:
+                angles.append(a)
+        if not angles:
+            QtWidgets.QMessageBox.warning(self, "Angle introuvable",
+                "Aucun export en projection « elevation » dans ce fichier.")
+            return
+        self.spinAlpha.setValue(angles[0])
+        self._plog("α = %g° lu depuis %s" % (angles[0], os.path.basename(path)))
+        if len(angles) > 1:
+            self._plog("   Autres directions dans ce fichier : %s."
+                       % ", ".join("%g°" % a for a in angles[1:]))
+        # Basculer sur saisie manuelle pour montrer la valeur lue
+        self.radioAngleManual.setChecked(True)
 
     def _profile_output_dir(self):
         """Retourne le dossier de sortie des profils (crée si besoin)."""
@@ -381,7 +390,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
             return vector_layer
         self._plog(
             f"   Reprojection {vector_layer.name()} : "
-            f"{vec_crs.authid()} → {dem_crs.authid()}")
+            f"{nom_crs(vec_crs)} → {nom_crs(dem_crs)}")
         try:
             res = processing.run("native:reprojectlayer", {
                 'INPUT':      vector_layer,
@@ -692,9 +701,14 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
             self._plog("Toutes les entites de la couche utilisees.")
             request = QgsFeatureRequest()
 
-        # Reprojeter la polyligne dans le CRS du MNT
-        profile_repr = self._reproject_to_dem_crs(profile_layer, dem_layer)
-        dem_crs      = dem_layer.crs()
+        # Les entités sont lues directement dans le CRS du MNT : passer par
+        # une couche reprojetée renumérote les entités et perd la sélection.
+        dem_crs = dem_layer.crs()
+        if profile_layer.crs().isValid() and profile_layer.crs() != dem_crs:
+            request.setDestinationCrs(
+                dem_crs, QgsProject.instance().transformContext())
+            self._plog("   Reprojection %s → %s" % (
+                nom_crs(profile_layer.crs()), nom_crs(dem_crs)))
         self._plog("Profil developpe — " + profile_layer.name() +
                    " / MNT : " + dem_layer.name())
 
@@ -705,15 +719,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
             cum_dist = 0.0
             prev_xy  = None
 
-            # Si on a reprojeté, on itère la couche reprojetée sur la sélection d'origine
-            if n_selected > 0 and profile_repr is not profile_layer:
-                # Récupérer les fids sélectionnés — après reprojection les fids sont conservés
-                iter_request = QgsFeatureRequest().setFilterFids(
-                    profile_layer.selectedFeatureIds())
-            else:
-                iter_request = request
-
-            for feat in profile_repr.getFeatures(iter_request):
+            for feat in profile_layer.getFeatures(request):
                 geom = feat.geometry()
                 if not geom or geom.isEmpty():
                     continue
@@ -1259,27 +1265,52 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
     @staticmethod
     def _therion_expr_out(layer):
         """Expression des lignes/aires qui ne doivent PAS être découpées
-        sur l'outline (centerlines, écoulements, étiquettes, _CLIP = off)."""
+        sur l'outline : le cheminement, les étiquettes, les écoulements, ce
+        qui porte _CLIP = off, et les parois. Le contour étant fait des parois
+        elles-mêmes, les découper n'enlèverait que des morceaux utiles là où
+        il se recoupe."""
         names = [f.name() for f in layer.fields()]
         parts = []
         if "_TYPE" in names:
-            parts.append(""""_TYPE" IN ('centerline', 'water_flow', 'label')""")
+            parts.append(""""_TYPE" IN ('centerline', 'water-flow', """
+                         """'water_flow', 'label', 'wall')""")
         if "_CLIP" in names:
             parts.append(""""_CLIP" = 'off'""")
         return " OR ".join(parts) if parts else None
 
-    def _run(self, alg, params):
-        res = processing.run(alg, params)
-        return res.get("OUTPUT")
+    def _run(self, alg, params, controle=None):
+        """Lance un traitement. `controle` : que faire des géométries
+        invalides (par défaut, le réglage de QGIS : tout arrêter)."""
+        contexte = None
+        if controle is not None:
+            contexte = QgsProcessingContext()
+            contexte.setProject(QgsProject.instance())
+            contexte.setInvalidGeometryCheck(controle)
+        res = processing.run(alg, params, context=contexte)
+        sortie = res.get("OUTPUT")
+        if contexte is not None and isinstance(sortie, str):
+            sortie = contexte.takeResultLayer(sortie) or sortie
+        return sortie
 
     def _therion_clip_on_outline(self, layer, outline, label):
         """Découpe les entités sur l'outline de leur propre scrap.
         Remplace l'overlay GeoPandas par native:intersection + filtre."""
+        # Une seule ligne invalide sur 11 000 (un trait réduit à un point)
+        # suffirait à arrêter QGIS : on la laisse passer, l'intersection
+        # l'élimine. Si elle bute quand même, on l'écarte.
         try:
-            inter = self._run("native:intersection", {
+            params = {
                 "INPUT": layer, "OVERLAY": outline,
                 "INPUT_FIELDS": [], "OVERLAY_FIELDS": [],
-                "OVERLAY_FIELDS_PREFIX": "ol_", "OUTPUT": "TEMPORARY_OUTPUT"})
+                "OVERLAY_FIELDS_PREFIX": "ol_", "OUTPUT": "TEMPORARY_OUTPUT"}
+            try:
+                inter = self._run("native:intersection", params,
+                                  _GEOM_SANS_CONTROLE)
+            except Exception:
+                inter = self._run("native:intersection", params,
+                                  _GEOM_ECARTER)
+                self._tlog(f"   ⚠ {label} : les géométries invalides ont été "
+                           "écartées de la découpe")
             names = [f.name() for f in inter.fields()]
             if "_SCRAP_ID" in names and "ol__ID" in names:
                 inter = self._run("native:extractbyexpression", {
@@ -1289,10 +1320,31 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
             if drop:
                 inter = self._run("native:deletecolumn", {
                     "INPUT": inter, "COLUMN": drop, "OUTPUT": "TEMPORARY_OUTPUT"})
-            return inter
+            return self._therion_sans_contour(layer, outline, inter, label)
         except Exception as e:
             self._tlog(f"   ⚠ Découpe {label} impossible ({e}) — entités brutes conservées")
             return layer
+
+    def _therion_sans_contour(self, layer, outline, decoupe, label):
+        """Rajoute au résultat de la découpe les dessins des scraps sans
+        contour : faute de contour, l'intersection les effacerait."""
+        if "_SCRAP_ID" not in [f.name() for f in layer.fields()] or \
+                "_ID" not in [f.name() for f in outline.fields()]:
+            return decoupe
+        connus = {f["_ID"] for f in outline.getFeatures()}
+        orphelins = {f["_SCRAP_ID"] for f in layer.getFeatures()} - connus
+        orphelins = sorted(QgsExpression.quotedValue(i) for i in orphelins
+                           if i is not None and str(i) != "NULL")
+        if not orphelins:
+            return decoupe
+        entiers = self._run("native:extractbyexpression", {
+            "INPUT": layer, "OUTPUT": "TEMPORARY_OUTPUT",
+            "EXPRESSION": '"_SCRAP_ID" IN (%s)' % ",".join(orphelins)})
+        self._tlog(f"   {label} : {len(orphelins)} scrap(s) sans contour, "
+                   "gardés sans découpe")
+        decoupe.dataProvider().addFeatures(list(entiers.getFeatures()))
+        decoupe.updateExtents()
+        return decoupe
 
     def _therion_add_alt_fields(self, layer):
         """Ajoute _ALT, _EASTING, _NORTHING depuis la géométrie (remplace
@@ -1300,6 +1352,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
         out = QgsVectorLayer(
             f"{QgsWkbTypes.displayString(layer.wkbType())}?crs={layer.crs().authid()}",
             layer.name(), "memory")
+        out.setCrs(layer.crs())
         dp = out.dataProvider()
         dp.addAttributes(list(layer.fields()) +
                          [_field("_ALT", TYPE_STRING, 16),
@@ -1355,13 +1408,20 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
         enc, why = self._therion_encoding(shp_path)
         lyr.setProviderEncoding(enc)
         self._tlog(f"   {name} : encodage {enc or 'système'} ({why})")
-        if repair:
+        # Seuls les polygones ont besoin d'être réparés. Sur des points et des
+        # lignes 3D, native:fixgeometries efface l'altitude et supprime les
+        # visées verticales, réduites à un point une fois vues de dessus.
+        if repair and lyr.geometryType() == QgsWkbTypes.PolygonGeometry:
             fixed = self._fix_shp(lyr)
             if isinstance(fixed, QgsVectorLayer) and fixed.isValid():
                 return fixed
         return lyr
 
-    def run_therion_import(self):
+    def run_therion_import(self, *_):
+        """Bouton de l'onglet Import Therion."""
+        return self.importer_therion()
+
+    def importer_therion(self, silencieux=False, epsg=None):
         """Import complet des sorties Therion (Shapefile → GeoPackage) :
         1. Réparation des géométries
         2. Découpe des lignes/aires sur l'outline de leur scrap
@@ -1370,12 +1430,18 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
         5. Import dans QGIS, groupé et stylé
 
         N'utilise que QGIS et GDAL : ni geopandas ni pandas ne sont requis.
+
+        Un export du seul modèle 3D suffit : une cavité pas encore dessinée
+        n'a ni contour ni scrap. `epsg` donne le système des couches quand
+        Therion n'a pas écrit de .prj.
+
+        Rend `{nom: couche chargée}`, ou None en cas d'échec.
         """
         shp_path = self.editTherionShpPath.text().strip()
         if not shp_path or not os.path.isdir(shp_path):
             QtWidgets.QMessageBox.warning(
                 self, "Erreur", "Dossier SHP Therion invalide ou non renseigné.")
-            return
+            return None
 
         shp_path = os.path.normpath(shp_path) + os.sep
 
@@ -1409,12 +1475,14 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
         self._tlog(f"▶ Import Therion depuis : {shp_path}")
         self._tlog(f"  Sortie GPKG : {outputs_path}")
 
-        for req in ['outline2d.shp', 'lines2d.shp']:
-            if not os.path.isfile(shp_path + req):
-                QtWidgets.QMessageBox.critical(
-                    self, "Fichier manquant",
-                    f"Fichier obligatoire absent : {shp_path + req}")
-                return
+        if not any(os.path.isfile(shp_path + n + '.shp') for n in
+                   ('lines2d', 'points2d', 'shots3d', 'stations3d')):
+            QtWidgets.QMessageBox.critical(
+                self, "Aucun export Therion",
+                f"Ni plan ni modèle 3D dans : {shp_path}\n\n"
+                "Il faut un « export map -fmt esri » ou un « export model "
+                "-fmt esri » : l'onglet Therion peut les ajouter au thconfig.")
+            return None
 
         def _open(name):
             """Charge un SHP Therion (encodage du texte compris) et répare ses
@@ -1422,7 +1490,10 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
             path = shp_path + name + '.shp'
             if not os.path.isfile(path):
                 return None
-            return self._open_therion_shp(path, name, repair_geom)
+            lyr = self._open_therion_shp(path, name, repair_geom)
+            if lyr is not None and not lyr.crs().isValid() and epsg:
+                lyr.setCrs(QgsCoordinateReferenceSystem("EPSG:%d" % epsg))
+            return lyr
 
         gpkg_map = {}
         lines_gpkg = areas_gpkg = None
@@ -1432,9 +1503,11 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
             self._tlog("1/6 Lecture de l'outline…")
             self.progressTherion.setValue(5)
             outline = _open('outline2d')
-            if outline is None:
-                raise IOError("outline2d.shp illisible.")
-            self._tlog(f"   outline2d : {outline.featureCount()} entité(s)")
+            if outline is None or outline.featureCount() == 0:
+                outline = None
+                self._tlog("   Pas de contour : les dessins ne sont pas découpés.")
+            else:
+                self._tlog(f"   outline2d : {outline.featureCount()} entité(s)")
 
             # ── 2 : Lignes ────────────────────────────────────────────
             self._tlog("2/6 Lignes (lines2d)…")
@@ -1452,7 +1525,8 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
                     parts.append(lines_out)
                 else:
                     lines_in = lines
-                parts.append(self._therion_clip_on_outline(lines_in, outline, "lignes"))
+                parts.append(lines_in if outline is None else
+                             self._therion_clip_on_outline(lines_in, outline, "lignes"))
                 merged = self._run("native:mergevectorlayers", {
                     "LAYERS": parts, "CRS": lines.crs(), "OUTPUT": "TEMPORARY_OUTPUT"})
                 lines_gpkg = self._therion_save(merged, outputs_path + 'lines2dMasked.gpkg',
@@ -1466,7 +1540,8 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
             if areas is None:
                 self._tlog("   Pas d'areas2d.shp — étape ignorée.")
             else:
-                clipped = self._therion_clip_on_outline(areas, outline, "aires")
+                clipped = (areas if outline is None else
+                           self._therion_clip_on_outline(areas, outline, "aires"))
                 areas_gpkg = self._therion_save(clipped, outputs_path + 'areas2dMasked.gpkg',
                                                 'areas2dMasked')
                 self._tlog(f"   ✔ areas2dMasked.gpkg : {clipped.featureCount()} entité(s)")
@@ -1479,6 +1554,13 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
                 if lyr is None:
                     self._tlog(f"   {fname}.shp absent — ignoré.")
                     continue
+                if fname == 'stations3d' and lyr.fields().indexOf("_NAME") >= 0:
+                    n = sum(nom_abime(f["_NAME"]) for f in lyr.getFeatures())
+                    if n:
+                        self._tlog(
+                            f"   ⚠ {n} station(s) renommée(s) par Therion à "
+                            "l'export : 1.1 et 1.10 s'y lisent tous deux "
+                            "1.100000. Le nom juste est dans vos .th")
                 if add_alt:
                     lyr = self._therion_add_alt_fields(lyr)
                 out_gpkg = self._therion_save(lyr, outputs_path + fname + 'Alt.gpkg',
@@ -1500,7 +1582,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
         except Exception as e:
             self._tlog(f"   ❌ {e}")
             QtWidgets.QMessageBox.critical(self, "Import Therion", str(e))
-            return
+            return None
 
         # walls3d : copie SHP (format maillage 3D non supporté en GPKG)
         walls_dest = None
@@ -1531,6 +1613,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
 
         grp2d = _subgroup(group, "2D")
         grp3d = _subgroup(group, "3D")
+        chargees = {}
 
         def _load(path, name, subgrp, qml=None):
             if not path or not os.path.isfile(path):
@@ -1541,11 +1624,14 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
                 return None
             if path.lower().endswith(".shp"):        # GPKG est toujours en UTF-8
                 lyr.setProviderEncoding(self._therion_encoding(path)[0])
+            if not lyr.crs().isValid() and epsg:
+                lyr.setCrs(QgsCoordinateReferenceSystem("EPSG:%d" % epsg))
             if qml and os.path.isfile(qml):
                 lyr.loadNamedStyle(qml)
                 self._tlog(f"   🎨 Style {os.path.basename(qml)} → {name}")
             QgsProject.instance().addMapLayer(lyr, False)
             (subgrp or root).addLayer(lyr)
+            chargees[name] = lyr
             return lyr
 
         # Ordre visuel (haut → bas) : Points · Lignes · Aires · Outline
@@ -1569,10 +1655,15 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin,
         self.progressTherion.setValue(100)
         self._tlog("✅ Import Therion terminé.")
 
-        QtWidgets.QMessageBox.information(
-            self, "Import Therion terminé",
-            f"Couches importées dans le groupe « {group_name} ».\n"
-            f"GPKG dans : {outputs_path}")
+        if any(not l.crs().isValid() for l in chargees.values()):
+            self._tlog("⚠ Couches sans système de coordonnées : ajoutez « cs "
+                       "EPSG:2154 » (ou le vôtre) au thconfig.")
+        if not silencieux:
+            QtWidgets.QMessageBox.information(
+                self, "Import Therion terminé",
+                f"Couches importées dans le groupe « {group_name} ».\n"
+                f"GPKG dans : {outputs_path}")
+        return chargees
 # -------------------------------------------------
 # Classe Plugin QGIS standard
 # -------------------------------------------------

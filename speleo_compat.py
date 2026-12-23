@@ -40,3 +40,13 @@ def field(name, type_, length=0, precision=0):
     if length:
         return QgsField(name, type_, len=length, prec=precision)
     return QgsField(name, type_)
+
+
+def nom_crs(crs):
+    """Nom d'un système à montrer : son code, sinon sa description.
+
+    Un MNT peut porter un système valide mais sans code EPSG.
+    """
+    if not crs.isValid():
+        return "système inconnu"
+    return crs.authid() or crs.description() or "système sans code"

@@ -49,7 +49,7 @@ CHAMPS_TROU = [
     ("z_levre_m", TYPE_DOUBLE, 0), ("denivele_levre_m", TYPE_DOUBLE, 0),
     ("n_echos", TYPE_INT, 0), ("z_echo_min_m", TYPE_DOUBLE, 0),
     ("profondeur_echo_m", TYPE_DOUBLE, 0),
-    ("classe_masquante", TYPE_STRING, 32), ("part_masquante", TYPE_DOUBLE, 0),
+    ("classe_masquante", TYPE_STRING, 80), ("part_masquante", TYPE_DOUBLE, 0),
     ("part_douteuse", TYPE_DOUBLE, 0), ("n_sommets", TYPE_INT, 0),
     ("espacement_m", TYPE_DOUBLE, 0), ("bloc", TYPE_INT, 0),
 ]
@@ -61,7 +61,7 @@ CHAMPS_MINIMUM = [
 
 CHAMPS_SURPLOMB = [
     ("id", TYPE_INT, 0), ("sous_le_sol_m", TYPE_DOUBLE, 0),
-    ("z_m", TYPE_DOUBLE, 0), ("classe", TYPE_STRING, 32), ("bloc", TYPE_INT, 0),
+    ("z_m", TYPE_DOUBLE, 0), ("classe", TYPE_STRING, 80), ("bloc", TYPE_INT, 0),
 ]
 
 
@@ -98,15 +98,79 @@ def attributs_disponibles(couche):
     return [nom for nom in ATTRIBUTS_VOULUS if nom in presents]
 
 
+#: Côté en dessous duquel on renonce à redécouper une lecture trop pleine.
+COTE_MINIMAL = 2.0
+
+
 def lire_points(couche, emprise=None, limite=0, journal=None):
+    """Lit **tous** les points d'une emprise, en plusieurs fois s'il le faut.
+
+    `limite` est le nombre de points lus d'un coup, pas un plafond : quand une
+    lecture l'atteint, l'emprise est coupée en quatre et relue. Tronquer
+    donnerait un semis troué au hasard, donc des candidats faux ou manquants,
+    sans que rien ne le montre dans les couches.
+    """
+    if not limite or _points_attendus(couche, emprise) < int(limite):
+        donnees = _lire_une_fois(couche, emprise, limite)
+        if not limite or donnees["x"].size < int(limite):
+            return donnees
+    if emprise is None or emprise.isEmpty():
+        # l'emprise déclarée peut être arrondie en deçà des derniers points
+        emprise = couche.extent().buffered(1.0)
+    if max(emprise.width(), emprise.height()) < COTE_MINIMAL:
+        raise QgsProcessingException(
+            "Plus de %d points sur %.1f m de côté : augmentez la limite de "
+            "points lus d'un coup." % (int(limite), emprise.width()))
+    if journal is not None:
+        journal("Plus de %d points : l'emprise est relue en quatre parts."
+                % int(limite))
+    cx, cy = emprise.center().x(), emprise.center().y()
+    x0, x1 = emprise.xMinimum(), emprise.xMaximum()
+    y0, y1 = emprise.yMinimum(), emprise.yMaximum()
+    morceaux = []
+    for gauche, droite in ((x0, cx), (cx, x1)):
+        for bas, haut in ((y0, cy), (cy, y1)):
+            # On lit un peu large, puis on tranche nous-mêmes : un point posé
+            # sur la ligne de coupe compte une fois, ni zéro ni deux.
+            part = lire_points(
+                couche, QgsRectangle(gauche - 0.05, bas - 0.05,
+                                     droite + 0.05, haut + 0.05),
+                limite, None)
+            garde = (part["x"] < cx) if droite == cx else (part["x"] >= cx)
+            garde &= (part["y"] < cy) if haut == cy else (part["y"] >= cy)
+            garde &= ((part["x"] >= x0) & (part["x"] <= x1)
+                      & (part["y"] >= y0) & (part["y"] <= y1))
+            morceaux.append({k: None if v is None else v[garde]
+                             for k, v in part.items()})
+    return {k: None if morceaux[0][k] is None
+            else np.concatenate([m[k] for m in morceaux])
+            for k in morceaux[0]}
+
+
+def _points_attendus(couche, emprise):
+    """Nombre de points à attendre dans une emprise, à densité moyenne.
+
+    Évite de lire trois millions de points pour découvrir qu'il fallait
+    couper : sur une dalle dense, c'était la moitié du temps.
+    """
+    if emprise is None:
+        return couche.pointCount()
+    tout = couche.extent()
+    commun = tout.intersect(emprise)
+    if tout.isEmpty() or commun.isEmpty():
+        return 0
+    return (couche.pointCount() * commun.width() * commun.height()
+            / (tout.width() * tout.height()))
+
+
+def _lire_une_fois(couche, emprise=None, limite=0):
     """Lit les points d'une emprise en tableaux numpy.
 
     Rend un dict `x, y, z, classification, intensite, gps, n_retours`, les
     attributs absents valant None. `limite` à 0 ne borne rien.
 
     L'export mémoire crée une entité par point : c'est le prix du seul chemin
-    que PyQGIS offre partout. D'où la lecture par blocs, et la limite, qui
-    existe pour que l'utilisateur voie venir le mur plutôt que de le heurter.
+    que PyQGIS offre partout. D'où la lecture par blocs.
     """
     from qgis.core import QgsPointCloudLayerExporter
 
@@ -145,9 +209,6 @@ def lire_points(couche, emprise=None, limite=0, journal=None):
     if i < n:                               # entités sans géométrie exploitable
         x, y, z = x[:i], y[:i], z[:i]
         colonnes = {k: v[:i] for k, v in colonnes.items()}
-    if journal is not None and limite and i >= int(limite):
-        journal("⚠ limite de %d points atteinte : l'emprise est tronquée."
-                % int(limite))
     return dict(
         x=x, y=y, z=z,
         classification=colonnes.get("Classification"),
@@ -393,14 +454,27 @@ def prospecter_nuage(couche, emprise=None, cote_bloc=250.0, recouvrement=10.0,
 #   4) MNT FIN DEPUIS LE TIN
 # ═══════════════════════════════════════════════════════════════════════
 
+def _sol(donnees, classes_sol):
+    classification = donnees["classification"]
+    if classification is None:
+        return np.ones(donnees["x"].size, dtype=bool)
+    fabriques = kn.points_fabriques(classification, donnees["intensite"],
+                                    donnees["gps"], donnees["n_retours"])
+    return np.isin(classification, list(classes_sol)) & ~fabriques
+
+
 def ecrire_mnt(couche, chemin, emprise=None, taille_pixel=None,
                classes_sol=(2,), limite_points=3000000, rayon_max=None,
-               journal=None):
+               journal=None, cote_bloc=250.0, recouvrement=10.0,
+               progression=None, annule=None):
     """Échantillonne le TIN du sol sur une grille, sans combler les trous.
 
     `taille_pixel` à None prend la résolution que la densité autorise.
     `rayon_max` à None la déduit du facteur de vide : au-delà, la cellule
     reste vide plutôt que d'inventer un fond de puits.
+
+    Le travail se fait par blocs qui se recouvrent, chacun écrit à sa place
+    dans une grille unique : une dalle entière ne tient pas en mémoire.
     """
     from osgeo import gdal, osr
 
@@ -410,38 +484,40 @@ def ecrire_mnt(couche, chemin, emprise=None, taille_pixel=None,
 
     if emprise is None or emprise.isEmpty():
         emprise = couche.extent()
-    donnees = lire_points(couche, emprise, limite=limite_points, journal=journal)
-    classification = donnees["classification"]
-    if classification is None:
-        sol = np.ones(donnees["x"].size, dtype=bool)
-    else:
-        fabriques = kn.points_fabriques(classification, donnees["intensite"],
-                                        donnees["gps"], donnees["n_retours"])
-        sol = np.isin(classification, list(classes_sol)) & ~fabriques
-    x, y, z = donnees["x"][sol], donnees["y"][sol], donnees["z"][sol]
-    if x.size < 10:
-        raise QgsProcessingException("Trop peu de points sol pour un MNT.")
 
-    tri = kn.tin(x, y)
-    espacement = kn.espacement_local(tri, x, y)
-    if taille_pixel is None or taille_pixel <= 0:
-        taille_pixel = kn.resolution_conseillee(
-            kn.densite_depuis_espacement(espacement))
-    if rayon_max is None:
-        rayon_max = 1.5 * float(np.median(espacement))
+    # ── maille et rayon : un même réglage pour toute la grille ──────
+    if not taille_pixel or taille_pixel <= 0 or rayon_max is None:
+        blocs = blocs_emprise(emprise, cote_bloc, 0.0)
+        centre = emprise.center()
+        blocs.sort(key=lambda b: b[1].center().distance(centre))
+        espacement = None
+        for _lu, coeur in blocs:
+            donnees = lire_points(couche, coeur, limite=limite_points)
+            sol = _sol(donnees, classes_sol)
+            if np.count_nonzero(sol) < 10:
+                continue
+            x, y = donnees["x"][sol], donnees["y"][sol]
+            espacement = kn.espacement_local(kn.tin(x, y), x, y)
+            break
+        if espacement is None:
+            raise QgsProcessingException("Trop peu de points sol pour un MNT.")
+        if not taille_pixel or taille_pixel <= 0:
+            taille_pixel = kn.resolution_conseillee(
+                kn.densite_depuis_espacement(espacement))
+        if rayon_max is None:
+            rayon_max = 1.5 * float(np.median(espacement))
     dire("MNT à %.2f m ; les triangles de rayon supérieur à %.2f m ne sont "
          "pas échantillonnés." % (taille_pixel, rayon_max))
 
-    mnt, (x0, y0), taille = kn.mnt_depuis_tin(
-        tri, z, taille_pixel,
-        emprise_=(emprise.xMinimum(), emprise.yMinimum(),
-                  emprise.xMaximum(), emprise.yMaximum()),
-        rayon_max=rayon_max, x=x, y=y)
-
+    taille = float(taille_pixel)
+    x0, y0 = emprise.xMinimum(), emprise.yMaximum()
+    n_col = max(1, int(math.ceil(emprise.width() / taille)))
+    n_lig = max(1, int(math.ceil(emprise.height() / taille)))
     pilote = gdal.GetDriverByName("GTiff")
-    jeu = pilote.Create(chemin, mnt.shape[1], mnt.shape[0], 1,
-                        gdal.GDT_Float32, options=["COMPRESS=DEFLATE",
-                                                   "TILED=YES"])
+    jeu = pilote.Create(chemin, n_col, n_lig, 1, gdal.GDT_Float32,
+                        options=["COMPRESS=DEFLATE", "TILED=YES"])
+    if jeu is None:
+        raise QgsProcessingException("Écriture impossible : %s" % chemin)
     jeu.SetGeoTransform((x0, taille, 0.0, y0, 0.0, -taille))
     crs = couche.crs()
     if crs.isValid():
@@ -450,10 +526,41 @@ def ecrire_mnt(couche, chemin, emprise=None, taille_pixel=None,
         jeu.SetProjection(srs.ExportToWkt())
     bande = jeu.GetRasterBand(1)
     bande.SetNoDataValue(-9999.0)
-    bande.WriteArray(np.where(np.isnan(mnt), -9999.0, mnt))
+    bande.Fill(-9999.0)
+
+    pas = max(1, int(round(cote_bloc / taille)))
+    fenetres = [(c, l, min(pas, n_col - c), min(pas, n_lig - l))
+                for l in range(0, n_lig, pas) for c in range(0, n_col, pas)]
+    remplies = 0
+    for rang, (c, l, nc, nl) in enumerate(fenetres):
+        if annule is not None and annule():
+            jeu = None
+            raise QgsProcessingException("Traitement annulé.")
+        if progression is not None:
+            progression(rang / float(len(fenetres)))
+        gauche, haut = x0 + c * taille, y0 - l * taille
+        droite, bas = gauche + nc * taille, haut - nl * taille
+        donnees = lire_points(
+            couche, QgsRectangle(gauche - recouvrement, bas - recouvrement,
+                                 droite + recouvrement, haut + recouvrement),
+            limite=limite_points, journal=journal)
+        sol = _sol(donnees, classes_sol)
+        if np.count_nonzero(sol) < 10:
+            continue
+        x, y, z = donnees["x"][sol], donnees["y"][sol], donnees["z"][sol]
+        # nc et nl sont imposés : l'emprise est rognée d'un cheveu pour que
+        # l'arrondi supérieur de la grille ne crée pas une colonne de plus.
+        cheveu = 1e-3 * taille
+        mnt, _origine, _taille = kn.mnt_depuis_tin(
+            kn.tin(x, y), z, taille, rayon_max=rayon_max, x=x, y=y,
+            emprise_=(gauche, bas + cheveu, droite - cheveu, haut))
+        remplies += int(np.count_nonzero(~np.isnan(mnt)))
+        bande.WriteArray(np.where(np.isnan(mnt), -9999.0, mnt), c, l)
     jeu.FlushCache()
     jeu = None
-    vides = int(np.count_nonzero(np.isnan(mnt)))
-    dire("MNT écrit : %d × %d cellules, %d sans donnée (trous du semis)."
-         % (mnt.shape[1], mnt.shape[0], vides))
+    if not remplies:
+        raise QgsProcessingException("Trop peu de points sol pour un MNT.")
+    dire("MNT écrit : %d × %d cellules en %d bloc(s), %d sans donnée (trous "
+         "du semis)." % (n_lig, n_col, len(fenetres),
+                         n_lig * n_col - remplies))
     return chemin, taille_pixel

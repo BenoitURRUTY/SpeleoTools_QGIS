@@ -70,8 +70,8 @@ import re
 # Codes de l'export SQL (`export database -fmt sql`), relevés dans
 # `thexpdb.cxx`. Ce sont les seuls drapeaux que l'export transporte : les
 # directives `extend` n'y figurent pas, pas plus que dans un export
-# vectoriel. Le déroulement calculé ici est donc le nôtre, pas celui de
-# Therion ; les sens imposés se règlent dans QGIS, visée par visée.
+# 3D. Le déroulement calculé ici est donc le nôtre ; pour retrouver celui de
+# Therion, on part de sa coupe développée (`coupe_depuis_therion`).
 
 DRAPEAUX_STATION = {
     "ent": "entrée",
@@ -373,8 +373,7 @@ def _longueur_derriere(r, voisins, depart, par, vues):
 
     Sert à décider, à une jonction, quelle branche prolonge le dessin : la
     plus longue continue tout droit, les autres repartent en nouvelles
-    branches. Therion, lui, prend la première rattachée au départ, ce qui
-    donne souvent une galerie principale hachée en morceaux.
+    branches. Therion, lui, suit l'ordre des visées dans les données.
     """
     pile = [(par, depart)]
     deja = set(vues)
@@ -396,19 +395,69 @@ def _longueur_derriere(r, voisins, depart, par, vues):
 #   4) COUPE DÉVELOPPÉE
 # ═══════════════════════════════════════════════════════════════════════
 
+def composantes(r, voisins=None):
+    """Ensembles de stations reliées entre elles, du plus long au plus court.
+
+    Un export peut contenir plusieurs morceaux de réseau sans visée commune :
+    cavités voisines, ou sous-topographies qu'aucun `equate` ne relie. Les
+    stations sans visée utile ne comptent pas.
+    """
+    if voisins is None:
+        voisins = adjacence(r)
+    vues = set()
+    sortie = []
+    for depart in r["stations"]:
+        if depart in vues or not voisins.get(depart):
+            continue
+        ensemble, pile, longueur = {depart}, [depart], 0.0
+        while pile:
+            i = pile.pop()
+            for rang, j in voisins[i]:
+                longueur += 0.5 * longueur_horizontale(r, r["visees"][rang])
+                if j not in ensemble:
+                    ensemble.add(j)
+                    pile.append(j)
+        vues |= ensemble
+        sortie.append((longueur, len(ensemble), ensemble))
+    sortie.sort(key=lambda c: (-c[0], -c[1]))
+    return [c[2] for c in sortie]
+
+
+def _resultat_vide(depart=None, raison=""):
+    return dict(instances=[], segments=[], brins=[], ruptures=[],
+                depart=depart, raison_depart=raison, morceaux=[])
+
+
+def _ajouter_instance(r, resultat, station, x, brin):
+    st = r["stations"][station]
+    resultat["instances"].append(dict(
+        rang=len(resultat["instances"]), station=station, nom=st["nom"],
+        x=float(x), z=st["z"], X=st["x"], Y=st["y"], brin=brin,
+        drapeaux=set(st["drapeaux"])))
+    return len(resultat["instances"]) - 1
+
+
 def abscisse_developpee(r, depart=None, sens_initial=1, sens=None,
-                        ratios=None, ignorer=(), ecarter=VISEES_ECARTEES):
+                        ratios=None, sens_stations=None, ratios_stations=None,
+                        ignorer=(), ecarter=VISEES_ECARTEES):
     """Déroule le réseau et rend les positions de chaque station.
 
-    `sens` et `ratios` sont des dictionnaires indexés par rang de visée, qui
-    jouent le rôle des directives `extend` de Therion — lesquelles ne passent
-    ni par l'export SQL ni par un export vectoriel, et doivent donc être
-    saisies dans QGIS : `sens[rang]` vaut `"droite"`, `"gauche"`, `"inverse"`
-    ou `"vertical"`, `ratios[rang]` un facteur appliqué à la seule composante
-    horizontale (0 revient à `vertical`, 2 étire du double).
+    Les directives `extend` de Therion ne passent ni par l'export SQL ni par
+    l'export 3D : pour une coupe qui les respecte, il faut partir de sa propre
+    coupe développée (voir `coupe_depuis_therion`). Les réglages ci-dessous
+    ont la même portée que chez lui, vérifiée avec Therion 6.2.0 :
 
-    Le sens se **propage** : comme chez Therion, une directive vaut pour la
-    visée concernée puis pour toutes celles qui suivent sur la même branche.
+    * `sens[rang]` et `ratios[rang]`, indexés par **visée**, ne valent que
+      pour cette visée (`extend left 2 3`) ;
+    * `sens_stations[nom]` et `ratios_stations[nom]`, indexés par **station**,
+      valent pour la visée qui y arrive et pour toutes celles qui suivent sur
+      la même branche (`extend left 3`).
+
+    Un sens vaut `"droite"`, `"gauche"`, `"inverse"` ou `"vertical"` ; un
+    ratio multiplie la seule composante horizontale.
+
+    Quand le réseau est en plusieurs morceaux, chacun est déroulé depuis son
+    propre départ et rangé à droite du précédent : aucun ne disparaît.
 
     Rend un dictionnaire :
 
@@ -421,41 +470,59 @@ def abscisse_developpee(r, depart=None, sens_initial=1, sens=None,
       continu — c'est l'unité de tracé du profil de terrain ;
     * `ruptures` : les couples d'instances qui sont la même station, à relier
       par un trait de liaison ;
-    * `depart` et `raison_depart`.
+    * `morceaux` : un `(départ, raison, nombre de stations)` par morceau ;
+    * `depart` et `raison_depart`, ceux du premier morceau.
     """
     voisins = adjacence(r, ecarter=ecarter)
-    sens = dict(sens or {})
-    ratios = dict(ratios or {})
-    ignorer = set(ignorer)
     idv, raison = station_depart(r, depart, voisins)
-    resultat = dict(instances=[], segments=[], brins=[], ruptures=[],
-                    depart=idv, raison_depart=raison)
+    resultat = _resultat_vide(idv, raison)
     if idv is None:
         return resultat
+    groupes = composantes(r, voisins)
+    groupes.sort(key=lambda g: idv not in g)        # celui du départ d'abord
+    reglages = dict(sens=dict(sens or {}), ratios=dict(ratios or {}),
+                    sens_stations=dict(sens_stations or {}),
+                    ratios_stations=dict(ratios_stations or {}))
+    vues = set(ignorer)
+    for groupe in groupes:
+        if idv in groupe:
+            debut, mot = idv, raison
+        else:
+            sous = dict(r, stations={i: r["stations"][i] for i in groupe})
+            debut, mot = station_depart(sous, None, voisins)
+        premier = len(resultat["instances"])
+        _derouler(r, voisins, debut, sens_initial, reglages, vues, resultat)
+        if premier:
+            avant = [i["x"] for i in resultat["instances"][:premier]]
+            nouveaux = resultat["instances"][premier:]
+            ecart = max(10.0, 0.05 * (max(avant) - min(avant)))
+            decalage = (max(avant) + ecart
+                        - min(i["x"] for i in nouveaux))
+            for i in nouveaux:
+                i["x"] += decalage
+        resultat["morceaux"].append(
+            (r["stations"][debut]["nom"], mot, len(groupe)))
+    return resultat
 
-    def ajouter_instance(station, x, brin):
-        st = r["stations"][station]
-        resultat["instances"].append(dict(
-            rang=len(resultat["instances"]), station=station, nom=st["nom"],
-            x=float(x), z=st["z"], X=st["x"], Y=st["y"], brin=brin,
-            drapeaux=set(st["drapeaux"])))
-        return len(resultat["instances"]) - 1
 
+def _derouler(r, voisins, idv, sens_initial, reglages, vues, resultat):
+    """Déroule un morceau connexe à la suite de `resultat`."""
     premieres = {}                      # station -> première instance
-    vues = set(ignorer)                 # visées déjà tracées
-    brin_courant = 0
-    depart_instance = ajouter_instance(idv, 0.0, brin_courant)
+    brin_courant = len(resultat["brins"])
+    depart_instance = _ajouter_instance(r, resultat, idv, 0.0, brin_courant)
     premieres[idv] = depart_instance
     resultat["brins"].append([depart_instance])
     # pile de reprises : (instance, station, sens hérité, ratio hérité)
     pile = [(depart_instance, idv, sens_initial, 1.0, brin_courant)]
 
+    def tourner(consigne, courant):
+        return {"droite": 1, "gauche": -1, "inverse": -courant,
+                "vertical": 0}.get(consigne, courant)
+
     while pile:
-        instance, station, sens_herite, ratio_herite, brin = pile.pop()
+        instance, station, s, ratio, brin = pile.pop()
         courant = instance
         x = resultat["instances"][courant]["x"]
-        s = sens_herite
-        ratio = ratio_herite
         while True:
             candidats = [(rang, autre) for rang, autre in voisins[station]
                          if rang not in vues]
@@ -465,34 +532,28 @@ def abscisse_developpee(r, depart=None, sens_initial=1, sens=None,
                 candidats.sort(
                     key=lambda c: -_longueur_derriere(r, voisins, station,
                                                       c[0], vues))
-            rang, autre = candidats[0]
-            # les autres branches repartiront de cette instance
-            for rang2, autre2 in candidats[1:]:
+                # une seule reprise suffit : la boucle rejouera les visées
+                # restantes depuis cette même instance
                 brin_courant += 1
                 pile.append((courant, station, s, ratio, brin_courant))
-                break                   # une seule reprise suffit : la boucle
-                                        # rejouera les visées restantes
+            rang, autre = candidats[0]
             v = r["visees"][rang]
             vues.add(rang)
-            consigne = sens.get(rang)
-            if consigne == "droite":
-                s = 1
-            elif consigne == "gauche":
-                s = -1
-            elif consigne == "inverse":
-                s = -s
-            elif consigne == "vertical":
-                s = 0
-            if rang in ratios:
-                ratio = float(ratios[rang])
-            avance = 0.0
+            # consigne de station : elle reste acquise pour la suite
+            nom = r["stations"][autre]["nom"]
+            if nom in reglages["sens_stations"]:
+                s = tourner(reglages["sens_stations"][nom], s)
+            if nom in reglages["ratios_stations"]:
+                ratio = float(reglages["ratios_stations"][nom])
+            # consigne de visée : elle ne vaut que pour elle
+            s_ici = tourner(reglages["sens"].get(rang), s)
+            ratio_ici = float(reglages["ratios"].get(rang, ratio))
             if not (set(v["drapeaux"]) & set(VISEES_SANS_AVANCE)):
-                avance = s * longueur_horizontale(r, v) * ratio
-            x = x + avance
-            nouvelle = ajouter_instance(autre, x, brin)
+                x += s_ici * longueur_horizontale(r, v) * ratio_ici
+            nouvelle = _ajouter_instance(r, resultat, autre, x, brin)
             if autre in premieres:
                 resultat["ruptures"].append(
-                    dict(station=autre, nom=r["stations"][autre]["nom"],
+                    dict(station=autre, nom=nom,
                          instances=(premieres[autre], nouvelle)))
             else:
                 premieres[autre] = nouvelle
@@ -505,7 +566,206 @@ def abscisse_developpee(r, depart=None, sens_initial=1, sens=None,
                 resultat["brins"][brin].append(courant)
             resultat["brins"][brin].append(nouvelle)
             courant, station = nouvelle, autre
+
+
+def nom_exporte(nom):
+    """Le nom d'une station tel que Therion l'écrit dans un shapefile.
+
+    Un nom qui ressemble à un nombre y est converti : `1.10` et `1.1` y
+    deviennent tous deux `1.100000`, `01` devient `1`. Le fond XVI, lui, garde
+    le nom d'origine. Pour les rapprocher, on compare les formes converties.
+    """
+    nom = str(nom).strip()
+    if not re.match(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$", nom):
+        return nom
+    valeur = float(nom)
+    if math.isinf(valeur):
+        return nom
+    return "%d" % valeur if valeur == int(valeur) else "%f" % valeur
+
+
+def nom_abime(nom):
+    """Vrai si ce nom porte la trace de la conversion : `1.100000`."""
+    return bool(re.match(r"-?\d+\.\d{6}(@|$)", str(nom)))
+
+
+def coupe_depuis_therion(r, segments, noms=None, tolerance=0.06):
+    """Reprend les abscisses d'une coupe développée exportée par Therion.
+
+    `segments` est la liste des traits `centerline` de `export map
+    -projection extended -fmt esri`, sous la forme `((x, z), (x, z))` : x est
+    l'abscisse de Therion, z l'**altitude réelle**. Tout ce qui a été réglé
+    dans les `.th` — départ, `extend`, stations cachées — est donc déjà
+    dedans. Il reste à savoir quelle station du réseau est à chaque bout, pour
+    aller chercher le terrain à son aplomb.
+
+    Ces traits ne portent pas de nom. On rapproche chacun d'une visée par les
+    altitudes de ses deux bouts, puis par sa longueur horizontale. `noms`,
+    facultatif, donne les stations du dessin `(nom, x, z)` et départage les
+    visées jumelles.
+
+    Rend la même structure qu'`abscisse_developpee`, plus `rapprochees`,
+    `attendues` (nombre de visées du réseau) et `orphelins` (traits sans
+    visée : liaisons et habillage mis à part, il ne devrait pas y en avoir).
+    """
+    resultat = _resultat_vide(None, "départ choisi par Therion")
+    cle = lambda z: int(round(z / tolerance))                  # noqa: E731
+    stations = r["stations"]
+    par_altitudes = {}
+    for rang, v in enumerate(r["visees"]):
+        if v["de"] == v["vers"]:
+            continue
+        za, zb = cle(stations[v["de"]]["z"]), cle(stations[v["vers"]]["z"])
+        par_altitudes.setdefault((za, zb), []).append((rang, False))
+        if za != zb:
+            par_altitudes.setdefault((zb, za), []).append((rang, True))
+        else:
+            par_altitudes[(za, zb)].append((rang, True))
+    noms_en = {}
+    for nom, x, z in noms or ():
+        noms_en.setdefault((round(x, 2), round(z, 2)), set()).add(
+            nom_exporte(nom))
+
+    # Une station reliée par `equate` a plusieurs noms, et le dessin peut en
+    # montrer un autre que celui retenu ici.
+    courts = {i: {nom_exporte(str(n).split("@")[0])
+                  for n in (st.get("alias") or [st["nom"]])}
+              for i, st in stations.items()}
+
+    vus = set()
+    instances = {}
+    aretes = []
+    dessinees = set()
+    orphelins = 0
+
+    def instance(station, x):
+        k = (station, round(x, 2))
+        if k not in instances:
+            instances[k] = _ajouter_instance(r, resultat, station, x, 0)
+        return instances[k]
+
+    for (xa, za), (xb, zb) in segments:
+        bouts = ((round(xa, 3), round(za, 3)), (round(xb, 3), round(zb, 3)))
+        if bouts in vus or bouts[::-1] in vus:
+            continue                    # Therion écrit chaque visée deux fois
+        vus.add(bouts)
+        candidats = []
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                candidats += par_altitudes.get((cle(za) + i, cle(zb) + j), [])
+        notes = []
+        noms_a = noms_en.get((round(xa, 2), round(za, 2)), set())
+        noms_b = noms_en.get((round(xb, 2), round(zb, 2)), set())
+        for rang, retournee in set(candidats):
+            v = r["visees"][rang]
+            a, b = ((v["vers"], v["de"]) if retournee else (v["de"], v["vers"]))
+            ecart_z = (abs(stations[a]["z"] - za) + abs(stations[b]["z"] - zb))
+            if ecart_z > 2 * tolerance:
+                continue
+            if noms_a and not courts[a] & noms_a:
+                continue
+            if noms_b and not courts[b] & noms_b:
+                continue
+            ecart_l = abs(abs(xb - xa) - longueur_horizontale(r, v))
+            notes.append((ecart_l > tolerance, rang in dessinees,
+                          ecart_l, ecart_z, rang, a, b))
+        if not notes:
+            if abs(za - zb) > tolerance:
+                orphelins += 1
+            continue
+        _l, _d, ecart_l, _z, rang, a, b = min(notes)
+        if ecart_l > tolerance and abs(za - zb) <= tolerance and not (
+                noms_a and noms_b and noms_a != noms_b):
+            continue                    # trait de liaison d'une station à elle-même
+        if set(r["visees"][rang]["drapeaux"]) & set(VISEES_ECARTEES):
+            continue
+        dessinees.add(rang)
+        aretes.append((rang, instance(a, xa), instance(b, xb)))
+
+    # ── brins : parcours continus, pour le profil du terrain ────────
+    par_instance = {}
+    for k, (_rang, i, j) in enumerate(aretes):
+        par_instance.setdefault(i, []).append((k, j))
+        par_instance.setdefault(j, []).append((k, i))
+    faites = set()
+    ordre = sorted(par_instance, key=lambda i: (len(par_instance[i]) != 1, i))
+    for debut in ordre:
+        while True:
+            libres = [a for a in par_instance[debut] if a[0] not in faites]
+            if not libres:
+                break
+            brin = len(resultat["brins"])
+            chaine, ici = [debut], debut
+            while libres:
+                k, suivant = libres[0]
+                faites.add(k)
+                resultat["segments"].append(dict(
+                    visee=aretes[k][0], de=ici, vers=suivant, brin=brin,
+                    drapeaux=set(r["visees"][aretes[k][0]]["drapeaux"])))
+                chaine.append(suivant)
+                ici = suivant
+                libres = [a for a in par_instance[ici] if a[0] not in faites]
+            resultat["brins"].append(chaine)
+            for i in chaine:
+                resultat["instances"][i]["brin"] = brin
+    premieres = {}
+    for i in resultat["instances"]:
+        if i["station"] in premieres:
+            resultat["ruptures"].append(dict(
+                station=i["station"], nom=i["nom"],
+                instances=(premieres[i["station"]], i["rang"])))
+        else:
+            premieres[i["station"]] = i["rang"]
+    # Therion pose son départ à x = 0 : c'est la station à montrer comme telle
+    if resultat["instances"]:
+        zeros = [i for i in resultat["instances"] if abs(i["x"]) < 0.01]
+        entrees = [i for i in zeros if "ent" in i["drapeaux"]]
+        resultat["depart"] = (entrees or zeros
+                              or resultat["instances"])[0]["station"]
+    resultat["rapprochees"] = len(dessinees)
+    resultat["attendues"] = sum(
+        1 for v in r["visees"]
+        if v["de"] != v["vers"]         # visée nulle : rien à dessiner
+        and not set(v["drapeaux"]) & set(VISEES_ECARTEES))
+    resultat["orphelins"] = orphelins
     return resultat
+
+
+def lire_xvi(texte):
+    """Polygonale complète d'un fond XVI : `(segments, stations)` en mètres.
+
+    Dès qu'une cavité a des scraps, la coupe que Therion exporte pour un SIG
+    ne contient plus que les stations dessinées. Le fond de dessin XVI, lui,
+    porte **toute** la polygonale, avec les mêmes `extend`.
+
+    Le XVI compte en pixels (100 par pouce, à l'échelle du layout). Sa grille
+    donne la conversion : `XVIgrids {1.0 m}` est le pas en mètres, et le
+    troisième nombre de `XVIgrid` ce même pas en pixels. L'origine reste
+    arbitraire : à l'appelant de la caler.
+    """
+    pas = re.search(r"set\s+XVIgrids\s+\{\s*([\d.]+)\s*m\s*\}", texte)
+    grille = re.search(r"set\s+XVIgrid\s+\{([^}]*)\}", texte)
+    if not pas or not grille or float(pas.group(1)) <= 0:
+        raise ValueError("Ce fichier n'est pas un XVI de Therion, ou sa "
+                         "grille est inférieure à 10 cm.")
+    k = float(pas.group(1)) / float(grille.group(1).split()[2])
+
+    def bloc(nom):
+        m = re.search(r"set\s+%s\s+\{(.*?)\n\s*\}\s*(?:\nset|\Z)" % nom, texte,
+                      re.S)
+        return re.findall(r"\{([^{}]*)\}", m.group(1)) if m else []
+
+    stations = []
+    for ligne in bloc("XVIstations"):
+        mots = ligne.split()
+        if len(mots) >= 3:
+            stations.append((mots[2], float(mots[0]) * k, float(mots[1]) * k))
+    segments = []
+    for ligne in bloc("XVIshots"):
+        v = [float(n) for n in ligne.split()[:4]]
+        if len(v) == 4:
+            segments.append(((v[0] * k, v[1] * k), (v[2] * k, v[3] * k)))
+    return segments, sorted(set(stations))
 
 
 def etendue(resultat):
@@ -626,6 +886,26 @@ def elevation_therion(points, azimut, origine=None):
     return sortie
 
 
+def projection_absolue(X, Y, azimut):
+    """Abscisse et profondeur d'un point dans un export `elevation` pour SIG.
+
+    Dans `export map -projection [elevation a] -fmt esri`, Therion ne recale
+    rien : `x = cos(a)·X − sin(a)·Y` sur les coordonnées réelles, et la
+    profondeur `sin(a)·X + cos(a)·Y`. L'origine au coin de l'emprise
+    (`elevation_therion`) ne concerne que les dessins PDF ou SVG.
+    """
+    a = math.radians(azimut)
+    return (math.cos(a) * X - math.sin(a) * Y,
+            math.sin(a) * X + math.cos(a) * Y)
+
+
+def position_absolue(x, profondeur, azimut):
+    """Inverse de `projection_absolue` : rend (X, Y)."""
+    a = math.radians(azimut)
+    return (math.cos(a) * x + math.sin(a) * profondeur,
+            -math.sin(a) * x + math.cos(a) * profondeur)
+
+
 def azimut_de_droite(azimut_visee):
     """Azimut de la droite du dessin pour une direction de visée donnée.
 
@@ -633,3 +913,90 @@ def azimut_de_droite(azimut_visee):
     l'est est à droite : la droite du dessin est toujours à azimut + 90°.
     """
     return (float(azimut_visee) + 90.0) % 360.0
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#   7) RÉORIENTER UN DESSIN
+# ═══════════════════════════════════════════════════════════════════════
+#
+# Un plan de cavité se dessine rarement nord en haut : on le tourne pour que
+# le réseau tienne sur la planche, et on met une flèche de nord dans un coin.
+# Une coupe se retourne de la même façon quand l'entrée tombe du mauvais côté.
+# Les fonctions qui suivent ne font que de la géométrie plane ; elles valent
+# donc pour un plan comme pour une coupe, et se testent sans QGIS.
+#
+# Convention d'angle : **positif = sens horaire**, comme `QgsGeometry.rotate`.
+# Le miroir s'applique avant la rotation.
+
+def azimut_de_ligne(points):
+    """Azimut du premier au dernier point d'une ligne, en degrés (0 = nord).
+
+    C'est l'azimut de la corde, pas celui du tracé : sur une polyligne sinueuse
+    il décrit la direction générale, ce qu'on veut justement pour redresser un
+    dessin.
+    """
+    if len(points) < 2:
+        return None
+    dx = float(points[-1][0]) - float(points[0][0])
+    dy = float(points[-1][1]) - float(points[0][1])
+    if abs(dx) < 1e-12 and abs(dy) < 1e-12:
+        return None
+    return math.degrees(math.atan2(dx, dy)) % 360.0
+
+
+def angle_pour_horizontale(points, vers="droite"):
+    """Rotation à appliquer pour coucher une ligne à l'horizontale.
+
+    Tourner un dessin de `r` degrés dans le sens horaire augmente de `r`
+    l'azimut de tout ce qu'il contient. Pour qu'une ligne d'azimut `A` parte
+    vers la droite de la feuille — c'est-à-dire vers l'est, azimut 90° — il
+    faut donc `r = 90 − A` ; vers la gauche, `r = 270 − A`.
+
+    C'est le réglage qui sert le plus : on désigne la galerie principale, ou
+    la trace de coupe, et le dessin se range dessus.
+    """
+    azimut = azimut_de_ligne(points)
+    if azimut is None:
+        return None
+    cible = 90.0 if vers == "droite" else 270.0
+    return (cible - azimut) % 360.0
+
+
+def centre_des_points(points):
+    """Centre de l'emprise d'un semis de points."""
+    xs = [float(p[0]) for p in points]
+    ys = [float(p[1]) for p in points]
+    if not xs:
+        return None
+    return (0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys)))
+
+
+def transformer(points, angle=0.0, centre=(0.0, 0.0), miroir=None):
+    """Applique miroir puis rotation à une liste de points (x, y).
+
+    `miroir` vaut `"horizontal"` (gauche-droite), `"vertical"` (haut-bas) ou
+    None. Le miroir se fait autour du centre, comme la rotation, pour que le
+    dessin ne parte pas à l'autre bout de la carte.
+    """
+    cx, cy = float(centre[0]), float(centre[1])
+    a = math.radians(float(angle))
+    cosa, sina = math.cos(a), math.sin(a)
+    sortie = []
+    for p in points:
+        x, y = float(p[0]) - cx, float(p[1]) - cy
+        if miroir == "horizontal":
+            x = -x
+        elif miroir == "vertical":
+            y = -y
+        sortie.append((cx + x * cosa + y * sina, cy - x * sina + y * cosa))
+    return sortie
+
+
+def nord_apres_rotation(angle):
+    """Azimut que prend le nord géographique après rotation du dessin.
+
+    Le dessin tourne, pas le monde : une rotation horaire de `r` amène le nord
+    à l'azimut `r` sur la feuille. C'est cette valeur qu'il faut donner à la
+    flèche de nord, sans quoi la planche ment.
+    """
+    return float(angle) % 360.0

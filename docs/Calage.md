@@ -1,6 +1,6 @@
 ---
 title: Calage des scans
-nav_order: 7
+nav_order: 14
 ---
 
 # Caler un plan et une coupe anciens — guide détaillé

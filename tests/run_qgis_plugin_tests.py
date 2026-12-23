@@ -105,8 +105,10 @@ provider = SpeleoToolsProvider()
 QgsApplication.processingRegistry().addProvider(provider)
 algs = sorted(a.id() for a in provider.algorithms())
 print("Algorithmes :", algs)
-assert len(algs) == 8, algs
-assert "speleotools:prospectionnuage" in algs and "speleotools:coupecavite" in algs
+assert len(algs) == 9, algs
+for attendu in ("speleotools:prospectionnuage", "speleotools:coupecavite",
+                "speleotools:reorienter"):
+    assert attendu in algs, (attendu, algs)
 
 out = processing.run("speleotools:epaisseurroche",
                      {"DEM": dem, "CAVITE": cave, "DEDUP": True,
@@ -150,7 +152,7 @@ csv_path = os.path.join(WORK, "profil.csv")
 processing.run("speleotools:profildeveloppe",
                {"DEM": dem, "LIGNE": line, "PAS": 5.0, "INTERP": True, "CSV": csv_path})
 rows = open(csv_path, encoding="utf-8").read().strip().split("\n")
-assert rows[0] == "X_distance_m,Y_altitude_m" and len(rows) == 22, len(rows)
+assert rows[0].lstrip("\ufeff") == "X_distance_m,Y_altitude_m" and len(rows) == 22, len(rows)
 d_last, z_last = rows[-1].split(",")
 assert abs(float(d_last) - 100.0) < 1e-6 and abs(float(z_last) - dem_z(X0 + 110)) < 0.02
 print("✔ profil développé (CSV) :", len(rows) - 1, "points")
@@ -216,16 +218,18 @@ make_shp("outline2d", ogr.wkbPolygon, [("_ID", ogr.OFTString)],
          [("POLYGON((%f %f, %f %f, %f %f, %f %f, %f %f))"
            % (ox, oy, ox + 100, oy, ox + 100, oy + 100, ox, oy + 100, ox, oy),
            {"_ID": "scrap1"})])
-# lignes : une paroi dans le scrap (à découper, elle déborde), une centerline
-# qui ne doit PAS être découpée, et une paroi d'un autre scrap (à écarter)
+# lignes : un ressaut dans le scrap (à découper, il déborde), une centerline et
+# une paroi qui ne doivent PAS l'être, et un ressaut d'un scrap sans contour
 make_shp("lines2d", ogr.wkbLineString,
          [("_TYPE", ogr.OFTString), ("_CLIP", ogr.OFTString), ("_SCRAP_ID", ogr.OFTString)],
          [("LINESTRING(%f %f, %f %f)" % (ox + 20, oy + 20, ox + 200, oy + 20),
+           {"_TYPE": "pit", "_CLIP": "on", "_SCRAP_ID": "scrap1"}),
+          ("LINESTRING(%f %f, %f %f)" % (ox + 20, oy + 70, ox + 140, oy + 70),
            {"_TYPE": "wall", "_CLIP": "on", "_SCRAP_ID": "scrap1"}),
           ("LINESTRING(%f %f, %f %f)" % (ox + 20, oy + 50, ox + 300, oy + 50),
            {"_TYPE": "centerline", "_CLIP": "on", "_SCRAP_ID": "scrap1"}),
           ("LINESTRING(%f %f, %f %f)" % (ox + 30, oy + 30, ox + 60, oy + 30),
-           {"_TYPE": "wall", "_CLIP": "on", "_SCRAP_ID": "scrap2"})])
+           {"_TYPE": "pit", "_CLIP": "on", "_SCRAP_ID": "scrap2"})])
 make_shp("points2d", ogr.wkbPoint25D, [("_NAME", ogr.OFTString)],
          [("POINT Z(%f %f 987)" % (ox + 40, oy + 40), {"_NAME": NOM_ACCENTUE})])
 make_shp("stations3d", ogr.wkbPoint25D, [("_NAME", ogr.OFTString)],
@@ -249,12 +253,14 @@ for f in ("lines2dMasked.gpkg", "points2dAlt.gpkg", "stations3dAlt.gpkg",
     assert os.path.isfile(os.path.join(gpkg_dir, f)), f
 
 lines_out = QgsVectorLayer(os.path.join(gpkg_dir, "lines2dMasked.gpkg"), "l", "ogr")
-types = sorted(f["_TYPE"] for f in lines_out.getFeatures())
-assert types == ["centerline", "wall"], types      # la paroi du scrap2 est écartée
-longueurs = {f["_TYPE"]: f.geometry().length() for f in lines_out.getFeatures()}
-assert abs(longueurs["wall"] - 80.0) < 0.5, longueurs   # découpée sur l'outline
-assert longueurs["centerline"] > 200.0, longueurs       # jamais découpée
-print("✔ import Therion : découpe sur l'outline, centerline préservée")
+longueurs = sorted((f["_TYPE"], round(f.geometry().length()))
+                   for f in lines_out.getFeatures())
+assert longueurs == [("centerline", 280),   # jamais découpée
+                     ("pit", 30),           # scrap sans contour : gardé entier
+                     ("pit", 80),           # découpé sur l'outline
+                     ("wall", 120)], longueurs
+print("✔ import Therion : découpe sur l'outline ; centerline, paroi et scrap "
+      "sans contour préservés")
 
 pts_out = QgsVectorLayer(os.path.join(gpkg_dir, "points2dAlt.gpkg"), "p", "ogr")
 pf = next(pts_out.getFeatures())

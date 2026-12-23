@@ -1,6 +1,6 @@
 ---
 title: Prospection karstique
-nav_order: 6
+nav_order: 11
 ---
 
 # Prospection karstique
@@ -19,8 +19,7 @@ conception :
   entrée par kilomètre carré et des milliers de cuvettes, un outil qui
   répondrait « oui » ou « non » aurait toujours tort ;
 - la note **n'est pas une probabilité**. Elle se compare d'un candidat à
-  l'autre, rien de plus, tant qu'elle n'a pas été calibrée sur des entrées
-  connues.
+  l'autre, rien de plus : voir [ce qu'une première mesure en dit](#première-mesure-sur-des-entrées-connues).
 
 ## Notice d'utilisation
 
@@ -38,9 +37,10 @@ aussi en traitement par lot, dans un modèle graphique et en ligne de commande.
 
 - **Profondeur minimale** : une cellule n'appartient à une cuvette que si le
   comblement l'a noyée d'au moins cette hauteur. C'est le filtre principal
-  contre le bruit du MNT.
+  contre le bruit du MNT. 0,5 m par défaut.
 - **Surface minimale et maximale** : en m², pas en pixels. Une surface en
-  pixels ne veut rien dire d'un MNT à l'autre.
+  pixels ne veut rien dire d'un MNT à l'autre. 4 m² au minimum par défaut,
+  soit quatre pixels d'un MNT à 1 m.
 - **Calculer les bassins d'alimentation** : coûte environ la moitié du temps
   total ; sans eux, le critère le plus fort du classement est absent.
 - **Bassin minimal pour parler de perte** : au-delà, le candidat est marqué
@@ -72,12 +72,15 @@ et écrire les couches.
 
 ### 1. Comblement des dépressions
 
-Algorithme de **priority-flood** (Barnes, Lehman & Mulla 2014) : on part des
-bords du MNT — et des cellules voisines des trous de données, qui sont des
-bords eux aussi — et on avance toujours par la cellule non traitée la plus
-basse, comme une montée des eaux. Chaque cellule atteinte reçoit l'altitude la
-plus grande entre la sienne et celle par laquelle on l'a atteinte : une cuvette
-se remplit donc exactement jusqu'au niveau de son déversoir.
+Chaque cellule reçoit l'altitude minimale qu'il faut franchir pour rejoindre le
+bord du MNT, ou un trou de données : une cuvette se remplit donc exactement
+jusqu'au niveau de son déversoir. Le calcul part d'un terrain noyé et laisse
+l'eau s'écouler par balayages, lignes puis colonnes, jusqu'à ce que rien ne
+bouge (Planchon et Darboux 2001). Le résultat est au bit près celui de la file de
+priorité de Barnes, Lehman et Mulla (2014), qui sert de juge dans les tests.
+
+Un MNT de 3 000 × 3 000 cellules se traite en 11 s, bassins compris (89 s
+jusqu'à la 1.8.2), et un de 6 000 × 6 000 en 50 s environ.
 
 C'est ce que font `fillsinks` de SAGA et `r.fill.dir` de GRASS. Le faire en
 interne supprime une dépendance qui, jusqu'ici, bloquait tout l'onglet quand
@@ -134,7 +137,15 @@ un bassin d'alimentation.
 
 ### 5. Typage
 
-Quatre familles, examinées dans cet ordre : **gouffre** (creux pour sa largeur
+D'abord, une marche de **falaise** n'est pas un creux. Dans une paroi, les
+marches du MNT ferment des « cuvettes » de quelques mètres carrés et de
+plusieurs dizaines de mètres de profondeur, qui avaient tout pour plaire au
+classement. L'outil mesure l'inclinaison du terrain sur dix mètres autour de la
+cuvette (champ `inclinaison`) : au-delà de 60°, le candidat reste dans la couche,
+de type `falaise`, mais en fin de liste. Une vraie entrée en pleine paroi s'y
+trouve aussi : c'est là qu'il faut la chercher.
+
+Puis quatre familles, examinées dans cet ordre : **gouffre** (creux pour sa largeur
 et petit), **effondrement** (parois raides et forme compacte), **uvala**
 (grande), **doline** (compacte). Ce qui ne ressemble à rien reste
 « indéterminé » plutôt que d'être rangé de force.
@@ -179,8 +190,47 @@ format, sans rien changer à la mécanique.
 - Distinguer une cuvette karstique d'une mare, d'une ancienne carrière ou d'un
   affaissement minier : cela demande des couches d'exclusion qui ne sont pas
   encore branchées.
-- Donner une probabilité. Tant qu'aucune calibration n'a été faite sur des
-  entrées connues, la note est un ordre, pas une chance.
+- Donner une probabilité. La note est un ordre, pas une chance.
+
+## Première mesure sur des entrées connues
+
+Un secteur de montagne en Chartreuse, MNT de 1 m, 5,8 km². Vérité terrain : 13
+points relevés au GPS en prospection. « Hasard » est la part de points tirés au
+sort entre 60 et 200 m des entrées qui tomberaient aussi près d'une cuvette.
+
+| Réglage | Cuvettes | Entrées à moins de 5 m | à moins de 10 m | Hasard à 10 m |
+| --- | --- | --- | --- | --- |
+| 1 m et 20 m² (défaut jusqu'à la 1.8) | 83 | 1 sur 13 | 1 sur 13 | 2 % |
+| 0,5 m et 10 m² | 222 | 3 sur 13 | 3 sur 13 | 5 % |
+| **0,5 m et 4 m² (défaut)** | 451 | 7 sur 13 | 10 sur 13 | 7 % |
+| 0,4 m et 4 m² | 513 | 7 sur 13 | 10 sur 13 | 8 % |
+
+Les anciens réglages écartaient presque toutes les entrées : elles sont petites.
+
+**Deuxième secteur**, sur un autre massif de Chartreuse, 9 km², avec les réglages
+choisis sur le premier. Vérité terrain : 17 entrées de cavités topographiées, toutes
+en terrain de moins de 35° de pente.
+
+| Réglage | Cuvettes | Entrées à moins de 5 m | à moins de 10 m | Hasard à 10 m |
+| --- | --- | --- | --- | --- |
+| 1 m et 20 m² | 80 | 2 sur 17 | 2 sur 17 | 2 % |
+| **0,5 m et 4 m² (défaut)** | 582, dont 197 en falaise | 6 sur 17 | 9 sur 17 | 11 % |
+
+Le gain se confirme, un peu moins fort. Un MNT de 0,5 m ne fait pas mieux que celui
+de 1 m : 6 et 9 sur 17. Les marches de falaise occupaient 35 des 40 premières places ;
+elles sont maintenant à la fin.
+
+À lire avec prudence. Trente points en tout, dont certains très proches l'un de
+l'autre ; et rien ne dit qu'une partie n'a pas été repérée d'abord sur un
+ombrage du MNT, ce qui avantagerait l'outil. Le **classement** reste moyen : falaises
+mises à part, une cuvette proche d'une cavité connue est mieux notée qu'une autre
+près de huit fois sur dix dans le premier secteur, sept fois sur dix dans le second,
+là où le hasard donnerait cinq. Dans le second, la première entrée connue n'arrive
+qu'au 38e rang.
+
+Les 44 cavités d'inventaire du même secteur n'apprennent rien : leurs coordonnées
+s'écartent de 4 à 32 m des positions GPS, et l'outil ne fait pas mieux que le hasard
+à ces distances. Pour calibrer, il faut des entrées pointées au GPS.
 
 ## Contrôles à faire
 

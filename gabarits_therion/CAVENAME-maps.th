@@ -1,0 +1,7 @@
+encoding utf-8
+
+map MP-<CAVENAME>-plan-tot -title "<CAVENAME-LABEL>"
+endmap
+
+map MC-<CAVENAME>-coupe-tot -projection extended -title "<CAVENAME-LABEL>"
+endmap

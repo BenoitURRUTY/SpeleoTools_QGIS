@@ -1,0 +1,14 @@
+encoding utf-8
+
+survey <CAVENAME> -title "<CAVENAME-LABEL>"
+  # Mesures
+  input Data/<CAVENAME>.th
+
+  # Dessins (scraps)
+  input Data/<CAVENAME>-plan.th2
+  input Data/<CAVENAME>-coupe.th2
+
+  # Assemblage des scraps : à décommenter quand il y a des scraps
+  #input <CAVENAME>-maps.th
+
+endsurvey

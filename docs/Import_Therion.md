@@ -1,6 +1,6 @@
 ---
 title: Import Therion
-nav_order: 1
+nav_order: 4
 ---
 
 # Import des exports Therion
@@ -17,12 +17,13 @@ version 1.2, ni geopandas ni pandas ne sont nécessaires.
 ### Préparer l'export dans Therion
 
 Exporter la topographie en **Shapefile**, en 2D (plan) et en 3D (modèle), dans un
-**même dossier**. Le plugin attend les noms de fichiers produits par Therion :
+**même dossier** — l'onglet [Therion](Therion.md) le fait pour vous. Le plugin attend
+les noms de fichiers produits par Therion ; il en faut au moins un, plan ou modèle 3D :
 
 | Fichier | Rôle | Obligatoire |
 | --- | --- | --- |
-| `outline2d.shp` | contour de chaque scrap | oui |
-| `lines2d.shp` | lignes du dessin (parois, écoulements, centerlines…) | oui |
+| `outline2d.shp` | contour de chaque scrap ; sans lui, pas de découpe | non |
+| `lines2d.shp` | lignes du dessin (parois, écoulements, centerlines…) | non |
 | `areas2d.shp` | surfaces (eau, éboulis…) | non |
 | `points2d.shp` | symboles ponctuels | non |
 | `stations3d.shp` | stations du cheminement | non |
@@ -38,7 +39,9 @@ Exporter la topographie en **Shapefile**, en 2D (plan) et en 3D (modèle), dans 
 4. Options :
    - **Encodage des attributs** : « Détection automatique » convient dans presque
      tous les cas ; forcer une valeur si les accents ressortent en « Ã© » ou en « ? » ;
-   - **Réparer les géométries** : passe chaque couche par `native:fixgeometries` ;
+   - **Réparer les géométries** : passe les polygones par `native:fixgeometries`. Les
+     points et les lignes n'y passent plus depuis la 1.8 : l'outil effaçait l'altitude
+     des stations et supprimait les visées verticales, donc les puits ;
    - **Calculer altitude** : ajoute `_ALT`, `_EASTING`, `_NORTHING` aux points et aux
      stations ;
    - **Grouper les couches** : crée un groupe nommé, avec deux sous-groupes 2D et 3D.
@@ -69,7 +72,7 @@ L'ordre d'affichage est voulu : les points au-dessus, l'outline en fond.
 
 ## Méthode
 
-Tout l'enchaînement est dans `run_therion_import()` (`speleo_tools.py`) et n'utilise
+Tout l'enchaînement est dans `importer_therion()` (`speleo_tools.py`) et n'utilise
 que des algorithmes natifs de QGIS, visibles dans la boîte à outils.
 
 ### 1. Lecture et réparation
@@ -89,20 +92,23 @@ métier de Therion.
 champs réellement présents dans la couche :
 
 ```
-"_TYPE" IN ('centerline', 'water_flow', 'label')  OR  "_CLIP" = 'off'
+"_TYPE" IN ('centerline', 'water-flow', 'label', 'wall')  OR  "_CLIP" = 'off'
 ```
 
 Les centerlines traversent les scraps, les écoulements et les étiquettes aussi, et
-`_CLIP = off` est la consigne explicite de Therion « ne pas rogner ». Ces entités sont
+les parois forment le contour lui-même, et `_CLIP = off` est la consigne explicite de Therion « ne pas rogner ». Ces entités sont
 mises de côté intactes (`native:extractbyexpression`).
 
 **b) Le reste est découpé.** `native:intersection` croise les lignes avec les
 outlines, en préfixant `ol_` les champs venus de l'outline. Chaque morceau porte donc
 à la fois son `_SCRAP_ID` d'origine et l'`ol__ID` du scrap qui l'a découpé.
 
-**c) Filtre par scrap.** On ne garde que `"_SCRAP_ID" = "ol__ID"` : une paroi n'est
+**c) Filtre par scrap.** On ne garde que `"_SCRAP_ID" = "ol__ID"` : une ligne n'est
 conservée que là où elle tombe dans **son propre** scrap, pas dans celui du voisin.
 Sans ce filtre, les zones de recouvrement entre scraps produiraient des doublons.
+
+Les scraps sans contour n'ont rien à croiser : leurs dessins sont gardés entiers. Une
+ligne réduite à un point, que QGIS juge invalide, n'arrête pas la découpe.
 
 **d) Nettoyage et fusion.** Les champs `ol_*` sont supprimés
 (`native:deletecolumn`) pour retrouver le schéma d'origine, puis les deux jeux
@@ -191,7 +197,6 @@ aires, lignes, points.
 ### Limites
 
 - les noms de fichiers sont ceux de Therion : un export renommé n'est pas reconnu ;
-- `outline2d.shp` et `lines2d.shp` sont obligatoires ; leur absence arrête l'import ;
 - la découpe suppose la présence de `_SCRAP_ID` et `_ID` ; sans eux, les lignes sont
   seulement intersectées avec l'ensemble des outlines, sans filtre par scrap ;
 - la détection raisonne sur l'ensemble du `.dbf` : un fichier qui mélangerait deux

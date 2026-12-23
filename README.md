@@ -10,12 +10,14 @@ Plugin QGIS complet pour l'analyse, la visualisation et la cartographie de donn�
 - [Installation](#installation)
   - [Méthode 1 : Installation manuelle](#méthode-1--installation-manuelle)
 - [Utilisation](#utilisation)
-  - [Onglet 1 : Import Therion](#onglet-1--import-therion)
-  - [Onglet 2 : Épaisseur de roche](#onglet-2--épaisseur-de-roche)
-  - [Onglet 3 : Profils topographiques](#onglet-3--profils-topographiques)
-  - [Onglet 4 : Analyse MNT et Dolines](#onglet-4--analyse-mnt-et-dolines)
-  - [Onglet 6 : Topo ancienne](#onglet-6--topo-ancienne)
-  - [Onglet 7 : Coupe géologique](#onglet-7--coupe-géologique)
+  - [Therion](#therion)
+  - [Import Therion](#import-therion-1)
+  - [Épaisseur de roche](#épaisseur-de-roche-1)
+  - [Profils topographiques](#profils-topographiques-1)
+  - [Analyse MNT](#analyse-mnt-prospection)
+  - [Détection de dolines](#détection-de-dolines-1)
+  - [Topo ancienne](#topo-ancienne)
+  - [Coupe géologique](#coupe-géologique-1)
 - [Structure du projet](#structure-du-projet)
 - [Auteur](#auteur)
 - [Licence](#licence)
@@ -25,16 +27,19 @@ Plugin QGIS complet pour l'analyse, la visualisation et la cartographie de donn�
 
 Site : **<https://benoiturruty.github.io/SpeleoTools_QGIS/>**
 
+**Pour commencer : [prise en main rapide](docs/Prise_en_main.md).**
+
 La documentation complète est dans [`docs/`](docs/) : une fiche par outil, chacune avec
 une **notice d'utilisation** et une partie **méthode** qui détaille le calcul réellement
 effectué (formules, paramètres, algorithmes appelés).
 
 - [Notice générale](docs/Notice.md) — installation, conventions, où est le code
+- [Onglet Therion](docs/Therion.md) et [toutes les options du thconfig](docs/Options_thconfig.md)
 - [Import Therion](docs/Import_Therion.md) · [Épaisseur de roche](docs/Epaisseur_roche.md) · [Profils](docs/Profils.md)
 - [Visualisations MNT](docs/Visualisations_MNT.md) · [Dolines](docs/Dolines.md)
 - [Topo ancienne](docs/Topo_ancienne.md) et son [guide de calage](docs/Calage.md)
 - [Prospection karstique](docs/Prospection.md) sur MNT et [sur nuage de points](docs/Prospection_nuage.md)
-- [Coupe géologique](docs/Coupe_geologique.md) · [Coupe de cavité](docs/Coupe_speleo.md)
+- [Coupe géologique](docs/Coupe_geologique.md) · [Coupe de cavité](docs/Coupe_speleo.md) · [Réorienter un dessin](docs/Reorienter.md)
 - [Boîte à outils Processing](docs/Processing.md)
 
 ## Description
@@ -43,6 +48,8 @@ effectué (formules, paramètres, algorithmes appelés).
 
 ### Pourquoi SpeleoTools ?
 
+- ✅ **Therion depuis QGIS** : créer un projet depuis un `.th`, régler le thconfig, compiler, comprendre les erreurs, charger plan, 3D et coupe
+- ✅ **Coupe + terrain** : le profil du sol au-dessus de la coupe développée ou projetée
 - ✅ **Import Therion facilité** : conversion automatique SHP → GPKG avec styles
 - ✅ **Calculs 3D avancés** : épaisseur de roche, profils topographiques
 - ✅ **Analyse MNT** : hillshade, SVF, VAT pour la prospection
@@ -140,7 +147,7 @@ Attributs : `X_dist_m`, `Y_alt_m`, `pt_index`
 - **SVF (Sky View Factor)** : facteur de visibilité du ciel
 - **VAT (Variance Angular Threshold)** : variance angulaire micro-relief
 
-### 🕳️ Détection de dolines (Onglet 4)
+### 🕳️ Détection de dolines
 
 - Analyse automatique des dépressions fermées
 - Calcul morphométrique complet :
@@ -152,7 +159,7 @@ Attributs : `X_dist_m`, `Y_alt_m`, `pt_index`
 - Filtrage par seuils configurables
 - Export vectoriel (polygones + points centraux)
 
-### ⛰ Coupe géologique (Onglet 7)
+### ⛰ Coupe géologique
 
 ![Exemple de coupe](docs/images/coupe_publiable.png)
 
@@ -183,7 +190,7 @@ Attributs : `X_dist_m`, `Y_alt_m`, `pt_index`
   limites propagées, cavités et points projetés), CSV des interfaces, de la colonne
   et des projections, figure PNG/SVG habillée (échelle, orientations, étiquettes)
 
-### 📜 Numérisation de topographies anciennes (Onglet 6)
+### 📜 Numérisation de topographies anciennes
 
 Les outils existants qui reconstruisent une polygonale 3D à partir d'un plan et d'une coupe (MapToDat, Topo Calc'R) laissent le calage altimétrique manuel, station par station. Cet onglet combine les deux vues automatiquement et garde la trace de l'origine de chaque altitude (voir *Synthèse topographique de grands réseaux karstiques : méthodologie et retour d'expérience du Clot d'Aspres*).
 
@@ -204,20 +211,21 @@ Les outils existants qui reconstruisent une polygonale 3D à partir d'un plan et
 
 ### Logiciels
 
-- **QGIS 3.10+** ([télécharger](https://qgis.org/)) — rien d'autre n'est indispensable :
+- **QGIS 3.22+** ([télécharger](https://qgis.org/)) — rien d'autre n'est indispensable :
   l'import Therion n'utilise plus geopandas ni pandas, seulement QGIS et GDAL.
 
 ### Selon les fonctions utilisées
 
 | Complément | Nécessaire pour | Sans lui |
 | --- | --- | --- |
+| [Therion](https://therion.speleo.sk) | Onglet Therion | Les autres onglets fonctionnent |
 | [rvt-py](https://pypi.org/project/rvt-py/) (`pip install rvt-py`) | SVF, ouverture, SLRM, VAT | Ombrage et pente restent disponibles via GDAL |
 | [SAGA](https://www.sigterritoires.fr/index.php/comment-integrer-saga-a-qgis-a-partir-de-la-version-3-30/) ou GRASS | Détection de dolines (comblement des dépressions) | Message explicite, le reste fonctionne |
 | scipy | Lissage du VAT | VAT non lissé |
 | matplotlib | Graphiques PNG des profils | CSV et GPKG produits quand même |
 
-Le plugin vérifie ces compléments au démarrage et propose de les installer ; tout est
-optionnel sauf numpy, fourni avec QGIS.
+Tout est optionnel sauf numpy, fourni avec QGIS. Les paquets Python s'installent par
+`Extensions → SpeleoTools → Vérifier les dépendances`.
 
 ## Boîte à outils Processing
 
@@ -234,6 +242,7 @@ s'exécutent en tâche de fond (barre de progression et bouton Annuler) :
 | Prospection karstique (candidats) | `speleotools:prospectionkarst` |
 | Prospection karstique sur nuage de points | `speleotools:prospectionnuage` |
 | Coupe de cavité (développée ou projetée) | `speleotools:coupecavite` |
+| Réorienter un dessin (plan ou coupe) | `speleotools:reorienter` |
 | Profil développé le long d'une polyligne | `speleotools:profildeveloppe` |
 | Draper une polyligne sur le MNT (3D) | `speleotools:drapagemnt` |
 
@@ -256,6 +265,16 @@ Téléchargez le ZIP et décompressez-le.
 - Ouvrez QGIS
 - `Extensions` → `Installer/Gérer les extensions`
 - Onglet `Installer une extension à partir d'un zip`
+
+### Therion
+
+1. **Nouveau projet…** : choisir un `.th` de terrain ; le plugin crée l'arborescence, le
+   thconfig et les fichiers d'assemblage. Ou **Ouvrir un thconfig…** existant.
+2. Régler les exports et la mise en page, puis **Compiler**.
+3. **Charger dans QGIS**, puis **Coupe + terrain…**.
+
+Trois niveaux (débutant, confirmé, expert) dosent ce qui s'affiche. Détails :
+[prise en main rapide](docs/Prise_en_main.md) et [fiche complète](docs/Therion.md).
 
 ### Import Therion
 
@@ -332,7 +351,7 @@ Les couches sont organisées dans un groupe QGIS :
     • Parois 3D
 ```
 
-### Onglet 2 : Épaisseur de roche
+### Épaisseur de roche
 
 Calcule l'épaisseur de roche au-dessus d'une cavité.
 
@@ -364,7 +383,7 @@ Une couche de points avec :
 - `thickness` : épaisseur de roche (m)
 - `fid_src` : ID de l'entité source
 
-### Onglet 3 : Profils topographiques
+### Profils topographiques
 
 Voir la section [Profils topographiques](#-profils-topographiques) dans les fonctionnalités pour le détail complet des paramètres et sorties.
 
@@ -459,7 +478,7 @@ Cliquez sur **"Détecter dolines"**
 - Taille proportionnelle à la profondeur
 - Couleur selon la circularité
 
-### Onglet 6 : Topo ancienne
+### Topo ancienne
 
 Reconstruit une polygonale 3D à partir du plan et de la coupe scannés d'une topographie ancienne.
 
@@ -543,7 +562,7 @@ Si l'option est cochée, le groupe **contrôle coupe** superpose à la coupe cal
 
 `stations_3d` contient `source_z` (plan / jonction / coupe / interp / extrap / defaut), `z_plan`, `z_coupe` et `dz_plan_coupe`. La symbologie colore les stations selon la source de leur altitude. Les couches 3D peuvent être passées directement à l'onglet **Épaisseur de roche**.
 
-### Onglet 7 : Coupe géologique
+### Coupe géologique
 
 Voir la fiche détaillée : **[docs/Coupe_geologique.md](docs/Coupe_geologique.md)** —
 notice pas à pas, méthode (pendage apparent, ajustement de plan, arcs de Busk,
@@ -561,18 +580,28 @@ SpeleoTools/
 ├── install_dependencies.py      # Gestionnaire de dépendances
 ├── docs/                        # Notice : une fiche par outil (usage + méthode)
 │   ├── Notice.md                # Sommaire, installation, conventions
+│   ├── Prise_en_main.md         # Pour commencer, en six étapes
+│   ├── Therion.md
+│   ├── Options_thconfig.md      # Produite par therion_options.py
 │   ├── Import_Therion.md
 │   ├── Epaisseur_roche.md
 │   ├── Profils.md
 │   ├── Visualisations_MNT.md
 │   ├── Dolines.md
+│   ├── Prospection.md, Prospection_nuage.md
+│   ├── Coupe_speleo.md, Reorienter.md, Coupe_geologique.md
 │   ├── Topo_ancienne.md
 │   ├── Calage.md                # Méthodes de calage plan / coupe en détail
 │   └── Processing.md
 │
+├── therion_core.py              # Therion : thconfig, projets, journal (sans QGIS)
+├── therion_options.py           # Catalogue des options du thconfig
+├── therion_tab.py               # Onglet Therion
+├── gabarits_therion/            # Modèles de projet Therion
 ├── speleo_compat.py             # Compatibilité QGIS 3/4 (QVariant ↔ QMetaType)
 ├── speleo_provider.py           # Algorithmes Processing
 ├── topo_ancienne_core.py        # Topo ancienne : calculs (sans QGIS, testable)
+├── dessin_reorienter.py         # Réorientation d'un dessin : liaison QGIS
 ├── coupe_speleo_core.py         # Coupe de cavité : calculs (sans QGIS, testable)
 ├── coupe_speleo_qgis.py         # Coupe de cavité : liaison QGIS
 ├── karst_nuage.py               # Nuage de points : calculs (sans QGIS, testable)
@@ -582,12 +611,9 @@ SpeleoTools/
 ├── topo_ancienne_tab.py         # Topo ancienne : logique de l'onglet
 │
 ├── tests/
-│   ├── test_topo_ancienne_core.py   # pytest (hors QGIS)
-│   ├── test_coupe_geol_core.py      # pytest (hors QGIS)
-│   ├── run_qgis_integration.py      # topo ancienne, de bout en bout dans QGIS
-│   ├── run_qgis_coupe_tests.py      # coupe géologique, de bout en bout dans QGIS
-│   ├── run_qgis_coupe3d_tests.py    # colonne propagée, chevauchement, projection 3D
-│   └── run_qgis_plugin_tests.py     # épaisseur, profils, Therion, Processing
+│   ├── test_*.py                # pytest (hors QGIS)
+│   ├── run_qgis_*.py            # de bout en bout, dans un vrai QGIS
+│   └── donnees_therion/         # vrais exports Therion, et de quoi les refaire
 │
 ├── CHANGELOG.md                 # Journal des versions
 ├── LICENSE                      # CC BY-NC-SA 4.0

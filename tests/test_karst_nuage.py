@@ -564,3 +564,37 @@ def test_analyser_sol_rend_tout_d_un_coup():
     assert len(res["trous"]) == 1
     assert res["minima"].size >= 1
     assert res["tin"].simplices.shape[1] == 3
+
+
+# ── version 1.8 : défauts relevés par l'audit ─────────────────────────
+def test_un_gps_vide_ne_condamne_pas_le_nuage():
+    """Beaucoup de fichiers n'ont ni temps GPS ni intensité."""
+    zeros = np.zeros(4)
+    assert not kn.points_fabriques(np.full(4, 2), None, zeros, None).any()
+    assert not kn.points_fabriques(np.full(4, 2), zeros, zeros, zeros).any()
+    vrais = kn.points_fabriques(np.full(4, 2), zeros, zeros,
+                                np.array([1, 1, 0, 2]))
+    assert vrais.tolist() == [False, False, True, False]
+
+
+def test_un_puits_sous_un_arbre_reste_un_candidat():
+    x, y, z = semis()
+    x, y, z = percer(x, y, z, (30.0, 30.0), 1.2)
+    rng = np.random.default_rng(5)
+    xe, ye = 30.0 + rng.normal(0, 0.4, 20), 30.0 + rng.normal(0, 0.4, 20)
+    res = kn.analyser_sol(x, y, z, x_tous=xe, y_tous=ye,
+                          z_tous=np.full(20, 1012.0), classes=np.full(20, 5))
+    t = res["trous"][0]
+    assert t["n_echos"] > 0 and t["n_echos_bas"] == 0
+    assert t["type"] == "vide_sous_couvert"
+
+
+def test_trouver_triangles_rend_la_meme_chose_que_scipy():
+    x, y, _z = semis()
+    tri = kn.tin(x + 905000.0, y + 6460000.0)
+    rng = np.random.default_rng(1)
+    qx, qy = rng.uniform(-2, 42, 5000) + 905000, rng.uniform(-2, 42, 5000) + 6460000
+    direct = tri.find_simplex(np.column_stack(kn._recentrer(tri, qx, qy)))
+    trouve = kn.trouver_triangles(tri, qx, qy)
+    assert ((direct < 0) == (trouve < 0)).all()
+    assert (direct == trouve).mean() > 0.999

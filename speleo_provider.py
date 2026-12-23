@@ -19,14 +19,24 @@ from qgis.core import (
     QgsProcessingParameterBoolean, QgsProcessingParameterEnum,
     QgsProcessingParameterFile, QgsProcessingParameterField,
     QgsProcessingParameterString, QgsProcessingParameterExtent,
-    QgsProcessingParameterPointCloudLayer, QgsProcessingParameterRasterDestination,
+    QgsProcessingParameterRasterDestination,
+    QgsProcessingParameterMultipleLayers, QgsProcessingParameterPoint,
     QgsProcessingParameterFolderDestination, QgsProcessingParameterFileDestination,
     QgsProcessing, QgsFields, QgsFeature, QgsGeometry, QgsPoint, QgsPointXY,
-    QgsWkbTypes, QgsCoordinateReferenceSystem,
+    QgsWkbTypes, QgsCoordinateReferenceSystem, QgsRectangle,
 )
 
+# Les nuages de points sont arrivés en cours de série 3 : sur un QGIS trop
+# ancien, seul l'outil qui s'en sert disparaît, pas le plugin entier.
+try:
+    from qgis.core import (                                   # noqa: F401
+        QgsPointCloudLayerExporter, QgsProcessingParameterPointCloudLayer)
+    NUAGE_DISPONIBLE = True
+except ImportError:
+    NUAGE_DISPONIBLE = False
+
 from . import speleo_utils as su
-from .speleo_compat import TYPE_INT, TYPE_DOUBLE, field as _field
+from .speleo_compat import TYPE_INT, TYPE_DOUBLE, field as _field, nom_crs
 
 PLUGIN_DIR = os.path.dirname(__file__)
 
@@ -402,8 +412,8 @@ class ProfilDeveloppeAlgorithm(QgsProcessingAlgorithm):
         if source.sourceCrs() != dem.crs():
             xform = QgsCoordinateTransform(source.sourceCrs(), dem.crs(),
                                            QgsProject.instance())
-            feedback.pushInfo("Reprojection %s → %s" % (source.sourceCrs().authid(),
-                                                        dem.crs().authid()))
+            feedback.pushInfo("Reprojection %s → %s" % (
+                nom_crs(source.sourceCrs()), nom_crs(dem.crs())))
         distances, elevations = [], []
         cum, prev = 0.0, None
         total = source.featureCount() or 1
@@ -442,7 +452,7 @@ class ProfilDeveloppeAlgorithm(QgsProcessingAlgorithm):
             elevations = su.fill_gaps_linear(distances, elevations)
         valides = sum(1 for z in elevations if z is not None)
         feedback.pushInfo("%d points, %d valides." % (len(distances), valides))
-        with open(out, "w", newline="", encoding="utf-8") as fh:
+        with open(out, "w", newline="", encoding="utf-8-sig") as fh:
             w = csv.writer(fh)
             w.writerow(["X_distance_m", "Y_altitude_m"])
             for d, z in zip(distances, elevations):
@@ -568,10 +578,10 @@ class ProspectionKarstAlgorithm(QgsProcessingAlgorithm):
             extension="json"))
         self.addParameter(QgsProcessingParameterNumber(
             self.PROFONDEUR, "Profondeur minimale (m)",
-            QgsProcessingParameterNumber.Double, defaultValue=1.0))
+            QgsProcessingParameterNumber.Double, defaultValue=0.5))
         self.addParameter(QgsProcessingParameterNumber(
             self.SURFACE_MIN, "Surface minimale (m²)",
-            QgsProcessingParameterNumber.Double, defaultValue=20.0))
+            QgsProcessingParameterNumber.Double, defaultValue=4.0))
         self.addParameter(QgsProcessingParameterNumber(
             self.SURFACE_MAX, "Surface maximale (m²)",
             QgsProcessingParameterNumber.Double, defaultValue=200000.0))
@@ -679,9 +689,15 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
     MNT = "MNT"
     MODE = "MODE"
     TRACE = "TRACE"
+    AZIMUT = "AZIMUT"
+    COUPE_LIGNES = "COUPE_LIGNES"
+    COUPE_POINTS = "COUPE_POINTS"
+    COUPE_XVI = "COUPE_XVI"
     LARGEUR = "LARGEUR"
     DEPART = "DEPART"
     RAYON = "RAYON"
+    EXAGERATION = "EXAGERATION"
+    ORIGINE_Z = "ORIGINE_Z"
     CHAMP_DE = "CHAMP_DE"
     CHAMP_VERS = "CHAMP_VERS"
     GALERIES = "GALERIES"
@@ -720,8 +736,22 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
             "dans QGIS, qui peut être <b>brisée</b> — Therion n'offre qu'un "
             "plan unique. Les visées hors du couloir sont coupées, pas "
             "étirées.\n\n"
+            "<b>Avec Therion</b> : donnez les couches <i>shots3d</i> et "
+            "<i>stations3d</i>, et si vous l'avez la coupe développée qu'il a "
+            "exportée (<i>lines2d</i> et <i>points2d</i> de <i>export map "
+            "-projection extended -fmt esri</i>). Son départ et vos "
+            "<i>extend</i> sont alors repris tels quels, et le terrain se "
+            "superpose à vos dessins. Le mode « selon un azimut » fait de "
+            "même pour une projection <i>[elevation α]</i>.\n\n"
+            "<b>Échelle verticale</b> : l'exagération étire l'ordonnée, comme "
+            "le faisaient les planches de club — « échelle horizontale "
+            "1/5 000, échelle verticale 1/2 500 », soit ×2. L'origine des "
+            "ordonnées peut aussi être placée à l'entrée, et les cotes se "
+            "lisent alors en +35, +70, +122 plutôt qu'en altitudes. Les deux "
+            "réglages sont inscrits dans chaque entité, pour qu'aucune mesure "
+            "ne se lise sans eux.\n\n"
             "⚠ Les couches galeries, terrain et liaisons sont dans le repère "
-            "de la coupe (x = abscisse, y = altitude) et sortent <b>sans "
+            "de la coupe (x = abscisse, y = ordonnée) et sortent <b>sans "
             "système de coordonnées</b> : elles ne se superposent pas à une "
             "carte. Seule la couche des stations est en coordonnées réelles ; "
             "c'est elle qui porte l'épaisseur de roche, et elle est "
@@ -746,8 +776,23 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterRasterLayer(
             self.MNT, "MNT (profil du terrain)", optional=True))
         self.addParameter(QgsProcessingParameterEnum(
-            self.MODE, "Mode", options=["Développée", "Projetée"],
+            self.MODE, "Mode",
+            options=["Développée", "Projetée sur une trace",
+                     "Projetée selon un azimut (elevation de Therion)"],
             defaultValue=0))
+        self.addParameter(QgsProcessingParameterFeatureSource(
+            self.COUPE_LIGNES, "Coupe développée de Therion : lignes "
+            "(lines2d)", [QgsProcessing.TypeVectorLine], optional=True))
+        self.addParameter(QgsProcessingParameterFeatureSource(
+            self.COUPE_POINTS, "Coupe développée de Therion : points "
+            "(points2d)", [QgsProcessing.TypeVectorPoint], optional=True))
+        self.addParameter(QgsProcessingParameterFile(
+            self.COUPE_XVI, "Fond XVI de la coupe développée (toute la "
+            "polygonale, même non dessinée)", extension="xvi", optional=True))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.AZIMUT, "Direction de visée (°, mode azimut)",
+            QgsProcessingParameterNumber.Double, defaultValue=0.0,
+            minValue=0.0, maxValue=360.0))
         self.addParameter(QgsProcessingParameterFeatureSource(
             self.TRACE, "Trace de la coupe projetée",
             [QgsProcessing.TypeVectorLine], optional=True))
@@ -759,6 +804,15 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterNumber(
             self.RAYON, "Rayon d'échantillonnage du terrain (m)",
             QgsProcessingParameterNumber.Double, defaultValue=15.0))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.EXAGERATION, "Exagération verticale (×)",
+            QgsProcessingParameterNumber.Double, defaultValue=1.0,
+            minValue=0.1, maxValue=20.0))
+        self.addParameter(QgsProcessingParameterEnum(
+            self.ORIGINE_Z, "Origine des ordonnées",
+            options=["Altitudes réelles",
+                     "Zéro à l'entrée (ou à la station de départ)"],
+            defaultValue=0))
         self.addParameter(QgsProcessingParameterFeatureSink(
             self.GALERIES, "Galeries (repère de la coupe)",
             QgsProcessing.TypeVectorLine))
@@ -773,6 +827,8 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
             QgsProcessing.TypeVectorPoint))
 
     def processAlgorithm(self, parameters, context, feedback):
+        from qgis.core import QgsCoordinateTransform, QgsProject
+        from . import coupe_speleo_core as cs
         from . import coupe_speleo_qgis as csq
 
         source = self.parameterAsSource(parameters, self.VISEES, context)
@@ -780,11 +836,10 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
             raise QgsProcessingException("Couche de visées invalide.")
         champ_de = self.parameterAsString(parameters, self.CHAMP_DE, context)
         champ_vers = self.parameterAsString(parameters, self.CHAMP_VERS, context)
+        stations_src = self.parameterAsSource(parameters, self.STATIONS, context)
         reseau, infos = csq.lire_visees(
             source, champ_de or None, champ_vers or None,
-            journal=feedback.pushInfo)
-
-        stations_src = self.parameterAsSource(parameters, self.STATIONS, context)
+            journal=feedback.pushInfo, stations=stations_src)
         if stations_src is not None:
             csq.marquer_depuis_stations(reseau, stations_src,
                                         journal=feedback.pushInfo)
@@ -792,22 +847,56 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
         mnt = self.parameterAsRasterLayer(parameters, self.MNT, context)
         altitude = None
         if mnt is not None and mnt.isValid():
-            if mnt.crs() != source.sourceCrs():
+            if not source.sourceCrs().isValid():
                 feedback.pushWarning(
-                    "Le MNT (%s) et les visées (%s) ne sont pas dans le même "
-                    "système : les altitudes seront prises au mauvais endroit."
-                    % (mnt.crs().authid(), source.sourceCrs().authid()))
-            altitude, _taille = csq.echantillonneur(mnt)
+                    "Les visées n'ont pas de système de coordonnées : on "
+                    "suppose celui du MNT (%s)." % nom_crs(mnt.crs()))
+            elif mnt.crs() != source.sourceCrs():
+                feedback.pushInfo(
+                    "Le MNT est en %s, les visées en %s : reprojection."
+                    % (nom_crs(mnt.crs()), nom_crs(source.sourceCrs())))
+            altitude, _taille = csq.echantillonneur(mnt, source.sourceCrs())
 
         mode = self.parameterAsEnum(parameters, self.MODE, context)
         rayon = self.parameterAsDouble(parameters, self.RAYON, context)
         largeur = self.parameterAsDouble(parameters, self.LARGEUR, context)
+        exageration = self.parameterAsDouble(parameters, self.EXAGERATION,
+                                             context)
+        origine = ("entree"
+                   if self.parameterAsEnum(parameters, self.ORIGINE_Z,
+                                           context) == 1 else "reelles")
 
         if mode == 0:
             depart = self.parameterAsString(parameters, self.DEPART, context)
-            resultat = csq.developpee(reseau, altitude=altitude,
-                                      depart=depart or None, rayon=rayon,
+            lignes = self.parameterAsSource(parameters, self.COUPE_LIGNES,
+                                            context)
+            points = self.parameterAsSource(parameters, self.COUPE_POINTS,
+                                            context)
+            xvi = self.parameterAsFile(parameters, self.COUPE_XVI, context)
+            if xvi:
+                deroule = csq.lire_coupe_xvi(reseau, xvi, points,
+                                             journal=feedback.pushInfo)
+            elif lignes is not None:
+                deroule = csq.lire_coupe_therion(reseau, lignes, points,
+                                                 journal=feedback.pushInfo)
+            else:
+                deroule = cs.abscisse_developpee(reseau, depart=depart or None)
+            z_origine, mot = csq.origine_altitudes(reseau, deroule, origine)
+            feedback.pushInfo("Ordonnées : %s%s." % (
+                mot, "" if abs(exageration - 1.0) < 1e-9
+                else ", exagération verticale ×%.2g" % exageration))
+            resultat = csq.developpee(reseau, altitude=altitude, rayon=rayon,
+                                      exageration=exageration,
+                                      z_origine=z_origine, resultat=deroule,
                                       journal=feedback.pushInfo)
+        elif mode == 2:
+            z_origine, mot = csq.origine_altitudes(reseau, None, origine)
+            feedback.pushInfo("Ordonnées : %s." % mot)
+            resultat = csq.projetee_therion(
+                reseau, self.parameterAsDouble(parameters, self.AZIMUT,
+                                               context),
+                altitude=altitude, exageration=exageration,
+                z_origine=z_origine, journal=feedback.pushInfo)
         else:
             trace_src = self.parameterAsSource(parameters, self.TRACE, context)
             if trace_src is None:
@@ -818,10 +907,25 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
                 geom = entite.geometry()
                 if geom is None or geom.isEmpty():
                     continue
+                if (trace_src.sourceCrs().isValid()
+                        and source.sourceCrs().isValid()
+                        and trace_src.sourceCrs() != source.sourceCrs()):
+                    geom = QgsGeometry(geom)
+                    geom.transform(QgsCoordinateTransform(
+                        trace_src.sourceCrs(), source.sourceCrs(),
+                        QgsProject.instance()))
+                    feedback.pushInfo("Trace reprojetée en %s."
+                                      % source.sourceCrs().authid())
                 trace = [(p.x(), p.y()) for p in geom.vertices()]
                 break
+            z_origine, mot = csq.origine_altitudes(reseau, None, origine)
+            feedback.pushInfo("Ordonnées : %s%s." % (
+                mot, "" if abs(exageration - 1.0) < 1e-9
+                else ", exagération verticale ×%.2g" % exageration))
             resultat = csq.projetee(reseau, trace, altitude=altitude,
                                     demi_largeur=largeur or None,
+                                    exageration=exageration,
+                                    z_origine=z_origine,
                                     journal=feedback.pushInfo)
 
         vide = QgsCoordinateReferenceSystem()
@@ -849,8 +953,10 @@ class CoupeCaviteAlgorithm(QgsProcessingAlgorithm):
             stations.addFeature(f)
 
         feedback.pushInfo(
-            "Les couches de coupe sont en mètres d'abscisse et d'altitude, "
-            "sans système de coordonnées : ne les superposez pas à une carte.")
+            "Les couches de coupe sont en mètres d'abscisse et d'ordonnée, "
+            "sans système de coordonnées : ne les superposez pas à une carte. "
+            "Chaque entité porte l'exagération et l'origine des ordonnées, "
+            "pour qu'aucune mesure ne se lise sans elles.")
         return {self.GALERIES: id_g, self.TERRAIN: id_t, self.LIAISONS: id_l,
                 self.STATIONS_OUT: id_s}
 
@@ -937,7 +1043,7 @@ class ProspectionNuageAlgorithm(QgsProcessingAlgorithm):
             self.MARGE, "Creux minimal d'un minimum local (m)",
             QgsProcessingParameterNumber.Double, defaultValue=0.15))
         self.addParameter(QgsProcessingParameterNumber(
-            self.LIMITE, "Points lus au maximum par bloc",
+            self.LIMITE, "Points lus d'un coup (au-delà, lecture en plusieurs parts)",
             QgsProcessingParameterNumber.Integer, defaultValue=3000000))
         self.addParameter(QgsProcessingParameterNumber(
             self.RESOLUTION, "Résolution du MNT fin (m, 0 = déduite)",
@@ -1009,7 +1115,9 @@ class ProspectionNuageAlgorithm(QgsProcessingAlgorithm):
                 taille_pixel=resolution or None,
                 limite_points=self.parameterAsInt(parameters, self.LIMITE,
                                                   context),
-                journal=feedback.pushInfo)
+                journal=feedback.pushInfo,
+                progression=lambda p: feedback.setProgress(int(100 * p)),
+                annule=feedback.isCanceled)
             sortie[self.MNT_SORTIE] = chemin_mnt
 
         feedback.pushInfo(
@@ -1017,6 +1125,166 @@ class ProspectionNuageAlgorithm(QgsProcessingAlgorithm):
             "peut être une ouverture comme une absence de mesure, et rien "
             "n'est calibré sur des entrées connues.")
         return sortie
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#   9) Réorienter un dessin
+# ═══════════════════════════════════════════════════════════════════════
+
+class ReorienterAlgorithm(QgsProcessingAlgorithm):
+    COUCHES = "COUCHES"
+    MODE = "MODE"
+    ANGLE = "ANGLE"
+    REFERENCE = "REFERENCE"
+    VERS = "VERS"
+    MIROIR = "MIROIR"
+    CENTRE = "CENTRE"
+    NORD = "NORD"
+    SORTIE = "SORTIE"
+
+    def name(self):
+        return "reorienter"
+
+    def displayName(self):
+        return "Réorienter un dessin (plan ou coupe)"
+
+    def group(self):
+        return "Coupes"
+
+    def groupId(self):
+        return "coupes"
+
+    def shortHelpString(self):
+        return (
+            "Tourne et retourne un dessin — un plan de cavité, une coupe, "
+            "n'importe quel jeu de couches — pour qu'il tienne sur la "
+            "planche.\n\n"
+            "Un plan de cavité se dessine rarement nord en haut : on le tourne "
+            "pour ranger le réseau, et on met une flèche de nord dans un coin. "
+            "Une coupe se retourne quand l'entrée tombe du mauvais côté.\n\n"
+            "<b>Aligner une ligne de référence</b> est le réglage le plus "
+            "commode : désignez la galerie principale ou votre trace de coupe, "
+            "et le dessin se range dessus. L'angle est calculé sur la corde de "
+            "la ligne, donc sur sa direction générale.\n\n"
+            "Toutes les couches sont tournées <b>ensemble</b>, autour du même "
+            "centre : le dessin reste cohérent. L'angle, le miroir et le centre "
+            "sont inscrits dans chaque entité.\n\n"
+            "⚠ Un dessin tourné n'est plus géoréférencé. Les couches sortent "
+            "donc <b>sans système de coordonnées</b> — les longueurs et les "
+            "surfaces restent justes, mais plus rien ne se superpose à une "
+            "carte. La flèche de nord porte l'azimut qu'il faut lui donner."
+        )
+
+    def createInstance(self):
+        return ReorienterAlgorithm()
+
+    def initAlgorithm(self, config=None):
+        self.addParameter(QgsProcessingParameterMultipleLayers(
+            self.COUCHES, "Couches à réorienter", QgsProcessing.TypeVector))
+        self.addParameter(QgsProcessingParameterEnum(
+            self.MODE, "Orientation",
+            options=["Angle donné",
+                     "Aligner une ligne de référence sur l'horizontale"],
+            defaultValue=0))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.ANGLE, "Angle (degrés, sens horaire)",
+            QgsProcessingParameterNumber.Double, defaultValue=0.0,
+            minValue=-360.0, maxValue=360.0))
+        self.addParameter(QgsProcessingParameterFeatureSource(
+            self.REFERENCE, "Ligne de référence",
+            [QgsProcessing.TypeVectorLine], optional=True))
+        self.addParameter(QgsProcessingParameterEnum(
+            self.VERS, "La référence doit partir vers",
+            options=["la droite", "la gauche"], defaultValue=0))
+        self.addParameter(QgsProcessingParameterEnum(
+            self.MIROIR, "Miroir",
+            options=["aucun", "horizontal (gauche-droite)",
+                     "vertical (haut-bas)"], defaultValue=0))
+        self.addParameter(QgsProcessingParameterPoint(
+            self.CENTRE, "Centre de rotation (vide = centre du dessin)",
+            optional=True))
+        self.addParameter(QgsProcessingParameterBoolean(
+            self.NORD, "Produire une flèche de nord", defaultValue=True))
+        self.addParameter(QgsProcessingParameterFileDestination(
+            self.SORTIE, "Dessin réorienté (GeoPackage)",
+            fileFilter="GeoPackage (*.gpkg)"))
+
+    def processAlgorithm(self, parameters, context, feedback):
+        from . import coupe_speleo_core as cs
+        from . import dessin_reorienter as dr
+
+        couches = self.parameterAsLayerList(parameters, self.COUCHES, context)
+        if not couches:
+            raise QgsProcessingException("Aucune couche à réorienter.")
+
+        emprise = None
+        crs = couches[0].crs()
+        for couche in couches:
+            if couche.crs() != crs:
+                feedback.pushWarning(
+                    "La couche « %s » est en %s alors que la première est en "
+                    "%s : le dessin sera incohérent." %
+                    (couche.name(), couche.crs().authid(), crs.authid()))
+            # QgsRectangle.combineExtentWith modifie l'objet et ne rend rien :
+            # l'affecter donnerait None dès la deuxième couche
+            e = couche.extent()
+            if emprise is None:
+                emprise = QgsRectangle(e)
+            else:
+                emprise.combineExtentWith(e)
+
+        mode = self.parameterAsEnum(parameters, self.MODE, context)
+        if mode == 1:
+            reference = self.parameterAsSource(parameters, self.REFERENCE,
+                                               context)
+            if reference is None:
+                raise QgsProcessingException(
+                    "Mode « aligner » : il faut une ligne de référence.")
+            points = []
+            for entite in reference.getFeatures():
+                geom = entite.geometry()
+                if geom is None or geom.isEmpty():
+                    continue
+                points = [(p.x(), p.y()) for p in geom.vertices()]
+                break
+            angle = cs.angle_pour_horizontale(
+                points,
+                vers=("gauche" if self.parameterAsEnum(parameters, self.VERS,
+                                                       context) == 1
+                      else "droite"))
+            if angle is None:
+                raise QgsProcessingException(
+                    "La ligne de référence n'a pas de direction exploitable.")
+            feedback.pushInfo(
+                "Ligne de référence : azimut %.1f° — rotation de %.1f° dans le "
+                "sens horaire." % (cs.azimut_de_ligne(points), angle))
+        else:
+            angle = self.parameterAsDouble(parameters, self.ANGLE, context)
+
+        miroir = (None, "horizontal", "vertical")[
+            self.parameterAsEnum(parameters, self.MIROIR, context)]
+        point = self.parameterAsPoint(parameters, self.CENTRE, context, crs)
+        if point is not None and not (point.x() == 0.0 and point.y() == 0.0):
+            centre = (point.x(), point.y())
+        else:
+            centre = (emprise.center().x(), emprise.center().y())
+        feedback.pushInfo(
+            "Rotation de %.1f° autour de (%.1f, %.1f)%s. Le nord se retrouve à "
+            "l'azimut %.1f° sur la feuille."
+            % (angle, centre[0], centre[1],
+               "" if miroir is None else ", miroir " + miroir,
+               cs.nord_apres_rotation(angle)))
+
+        chemin = self.parameterAsFileOutput(parameters, self.SORTIE, context)
+        dr.reorienter(couches, chemin, angle=angle, centre=centre,
+                      miroir=miroir, flecher_nord=self.parameterAsBool(
+                          parameters, self.NORD, context),
+                      emprise=emprise, journal=feedback.pushInfo,
+                      annule=feedback.isCanceled)
+        feedback.pushInfo(
+            "Les couches sortent sans système de coordonnées : les longueurs "
+            "restent justes, mais le dessin ne se superpose plus à une carte.")
+        return {self.SORTIE: chemin}
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -1029,7 +1297,11 @@ class SpeleoToolsProvider(QgsProcessingProvider):
         for alg in (EpaisseurRocheAlgorithm(), VisualisationsMNTAlgorithm(),
                     DolinesAlgorithm(), ProspectionKarstAlgorithm(),
                     ProspectionNuageAlgorithm(), CoupeCaviteAlgorithm(),
+                    ReorienterAlgorithm(),
                     ProfilDeveloppeAlgorithm(), DrapageAlgorithm()):
+            if (isinstance(alg, ProspectionNuageAlgorithm)
+                    and not NUAGE_DISPONIBLE):
+                continue
             self.addAlgorithm(alg)
 
     def id(self):

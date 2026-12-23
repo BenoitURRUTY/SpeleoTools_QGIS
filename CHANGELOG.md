@@ -1,5 +1,191 @@
 # Journal des versions
 
+## 1.8.3
+
+Essais sur un réseau de 10 500 visées, 88 000 avec les antennes, et un MNT de 0,5 m.
+
+### Ajouté
+
+- **Prospection sur MNT** : les marches de falaise sont reconnues (type `falaise`, champ
+  `inclinaison`) et mises en fin de classement. Elles en occupaient la tête.
+- Deuxième mesure sur des entrées connues, dans la fiche [Prospection](docs/Prospection.md).
+- **Therion** : quand une mise en page manque, le plugin dit quel fichier `.thc` appeler.
+  Un `equate` vers une station inexistante est expliqué.
+
+### Modifié
+
+- **Prospection** : huit fois plus rapide, avec les mêmes mesures. 11 s au lieu de 89 pour
+  9 millions de cellules.
+- **Therion** : l'ouverture d'un projet qui contient un gros MNT (`surface`) passe de 5,7 s
+  à moins d'une seconde.
+- **Chercher la cause** des boucles ne fige plus QGIS, et va huit fois plus vite.
+
+### Corrigé
+
+- MNT dont le système n'a pas de code EPSG : les couches de sortie d'Épaisseur, de
+  Profils et de l'import perdaient leur système de coordonnées.
+- Coupe de cavité : un point fixe souterrain n'est plus signalé comme une entrée mal
+  placée.
+
+## 1.8.2
+
+Essais sur un réseau de 6 100 visées et 50 thconfig, compilé avec Therion 6.4.0.
+
+### Ajouté
+
+- **Therion → Chercher la cause** d'une boucle qui ferme mal : visées sans dénivelé,
+  points fixés en cause, ou visée à relire (pente de signe contraire, visée à l'envers).
+- Explications en français : relevés sans date, station fixée deux fois, titre sans
+  `-title`, image de surface introuvable. Pour un fichier introuvable, le plugin dit où il
+  en a vu un du même nom.
+- Les avertissements de l'import s'affichent aussi dans le panneau de résultat.
+
+### Corrigé
+
+- **Import Therion** : une seule ligne réduite à un point suffisait à annuler toute la
+  découpe des dessins, sans autre signe qu'une ligne du journal.
+- **Import Therion** : les parois et les écoulements ne sont plus rognés, et les scraps
+  sans contour ne perdent plus leurs dessins.
+- **Coupe de cavité** : les stations nommées `1.1` ou `1.10`, que Therion exporte sous la
+  forme `1.100000`, sont reconnues ; les visées de longueur nulle ne comptent plus comme
+  manquantes.
+
+## 1.8.1
+
+Essais sur de vraies données : des cavités de Chartreuse compilées avec
+Therion 6.4.0, un MNT de 1 m et une dalle LiDAR HD.
+
+### Ajouté
+
+- **Coupe de cavité** : lit le fond XVI de la coupe. Quand une cavité a des dessins, la
+  coupe exportée par Therion s'arrête aux stations dessinées ; le XVI porte tout.
+- **Contrôle des entrées** : une entrée ou un point fixe hors des altitudes du terrain
+  alentour est signalé.
+- Première mesure de la prospection sur des entrées connues, dans les fiches
+  [Prospection](docs/Prospection.md) et [Nuage](docs/Prospection_nuage.md).
+- Explications en français : contour de scrap mal fermé, image introuvable, PDF ouvert,
+  modèle magnétique dépassé.
+
+### Modifié
+
+- **Prospection sur MNT** : seuils par défaut à 0,5 m et 4 m² au lieu de 1 m et 20 m².
+  Les anciens écartaient 12 entrées connues sur 13. Il y a en échange plus de candidats.
+
+### Corrigé
+
+- Visées manquantes dans la coupe quand une station porte plusieurs noms (`equate`).
+- Nuage : les échos sous le sol en « végétation moyenne » n'étaient pas écrits dans un
+  GeoPackage (nom de classe trop long).
+- Nuage dense : plus de double lecture des blocs qui dépassent la limite.
+- Plan et modèle 3D exportés dans deux dossiers : le second chargement n'efface plus le
+  premier.
+
+## 1.8
+
+### À refaire si vous avez utilisé une version précédente
+
+- **`.th` produits par Topo ancienne en style « cartesian »** (le style par défaut) :
+  Therion faisait tourner le réseau de la déclinaison magnétique et de la convergence
+  des méridiens, 5,6° en Savoie pour un levé de 1972. À exporter de nouveau. Le style
+  « normal » était juste.
+- **Import Therion avec « Réparer les géométries »** (coché par défaut) : les stations 3D
+  perdaient leur altitude et les visées verticales disparaissaient. À réimporter.
+- **Épaisseur de roche dans les puits** : l'épaisseur pouvait être celle du fond.
+
+### Ajouté
+
+- **Onglet Therion** : créer un projet complet depuis un `.th`, régler le thconfig sans
+  toucher au reste du fichier, compiler, lire les erreurs en français, montrer les boucles
+  sur la carte, charger le plan, le modèle 3D et la coupe. Trois niveaux d'affichage.
+- **Catalogue de toutes les options** du thconfig, avec recherche, et sa fiche
+  `docs/Options_thconfig.md`.
+- **Décaler toutes les longueurs** d'un `.th`, par `calibrate length` ou en réécrivant les
+  valeurs, avec ou sans les antennes.
+- **Créer les scraps** depuis les fonds XVI, **nettoyer les dessins**, **compiler un
+  dossier entier** : repris de Scripts-for-Therion. Les stations comme `8-1` ne sont plus
+  oubliées.
+- **Coupe de cavité** : reprend la coupe développée de Therion avec son départ et ses
+  `extend`, et projette selon un azimut dans le repère de Therion.
+- [Prise en main rapide](docs/Prise_en_main.md).
+
+### Corrigé
+
+- **Coupe de cavité** inutilisable sur un vrai export Therion : antennes et visées de
+  surface dessinées, entrée non reconnue, sous-topographies reliées par `equate` perdues
+  sans message. Les morceaux non reliés sont maintenant dessinés et signalés.
+- MNT, visées et trace dans des systèmes différents : reprojetés au lieu d'être
+  mal lus.
+- **Import Therion** : accepte un modèle 3D sans dessin ; accents détectés
+  quelle que soit la taille du fichier.
+- **Prospection sur nuage** : plus de troncature au-delà de la limite de points ; un GPS vide
+  ne condamne plus le nuage ; nouveau type `vide_sous_couvert` ; MNT fin écrit par blocs.
+- **Profil développé** : la sélection ne s'applique plus quand la case est décochée, et
+  reste juste après reprojection.
+- **Angle lu dans le thconfig** : toutes les écritures de Therion sont comprises.
+- **Réorienter** : deux passages se cumulent, deux couches de même nom ne s'écrasent
+  plus, une écriture ratée est signalée.
+- Listes de couches : une couche supprimée en sort.
+- Visualisations MNT par Processing : plus de couches invisibles dans le projet.
+- Installation des paquets : utilise le Python de QGIS sous Windows, ne met plus numpy à
+  jour, et n'interrompt plus le démarrage pour un paquet facultatif.
+- Documentation : portée d'`extend`, outils manquants, versions de QGIS.
+
+### Plus rapide
+
+- Recherche des triangles sous les échos du nuage : 69 s → 1 s sur 768 000 points en
+  vrac, même résultat.
+
+### À savoir
+
+- QGIS **3.22** au minimum (la 3.10 annoncée ne pouvait pas charger le plugin).
+- Dans la coupe projetée, l'écart au plan est dans `ecart_m` ; `relief_m` le contenait
+  par erreur.
+
+## 1.7
+
+### Ajouté
+
+- **Réorienter un dessin** (`SpeleoTools → Coupes → Réorienter un dessin`),
+  qui vaut pour un plan comme pour une coupe :
+  - rotation par un **angle donné**, ou par **alignement d'une ligne de
+    référence** sur l'horizontale — on désigne la galerie principale ou la
+    trace de coupe, et le dessin se range dessus ; l'angle est pris sur la
+    corde de la ligne, donc sur sa direction générale ;
+  - **miroir** horizontal ou vertical, appliqué avant la rotation et autour du
+    même centre, de sorte que le dessin ne se déplace pas ;
+  - toutes les couches tournent **ensemble**, autour du même centre : le plan
+    et ses étiquettes restent solidaires ;
+  - **flèche de nord** produite avec l'azimut qu'elle doit porter sur la
+    feuille ;
+  - `rot_deg`, `miroir`, `centre_x` et `centre_y` inscrits dans chaque entité.
+- Fiche `docs/Reorienter.md` et suite `tests/run_qgis_reorienter_tests.py`
+  (6 contrôles).
+
+### À savoir
+
+- Un dessin tourné n'est plus géoréférencé : les couches sortent sans code
+  EPSG, mais **déclarées en système cartésien indéfini** (`srs_id = -1`) et
+  non en « géographique indéfini » comme GDAL le ferait par défaut. Sans cette
+  correction, QGIS croit lire des degrés et mesure les distances par un calcul
+  ellipsoïdal — des longueurs absurdes sur un dessin en mètres.
+
+## 1.6.1
+
+### Ajouté
+
+- **Échelle verticale de la coupe de cavité.** Deux réglages, qui manquaient
+  pour reproduire une planche de club :
+  - **exagération verticale** (×0,1 à ×20), l'équivalent d'une échelle
+    verticale distincte de l'horizontale — la planche de la grotte de la
+    Folatière (Spéléo Club de Savoie, 1978) porte « échelle horizontale
+    1/5 000, échelle verticale 1/2 500 », soit ×2 ;
+  - **origine des ordonnées** : altitudes réelles, ou **zéro à l'entrée**,
+    convention des planches de club (« niveau de l'entrée ± 0 m »), qui fait
+    lire les cotes en +35, +70, +122.
+  Les deux sont inscrits dans chaque entité (`exageration`, `z_origine_m`) et
+  l'altitude réelle reste en attribut (`z_m`, `z_relatif_m`) : une ordonnée
+  exagérée est une mesure fausse si l'on ignore le facteur.
+
 ## 1.6
 
 Les deux modules de calcul de la 1.5.1 sont **branchés sur l'interface** :

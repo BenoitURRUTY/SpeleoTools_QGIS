@@ -85,14 +85,51 @@ def read_ldid(dbf_path):
     return LDID.get(header[29])
 
 
+def textes_dbf(data):
+    """Octets des valeurs de texte d'un DBF, sans l'en-tête ni les nombres.
+
+    L'en-tête contient des octets quelconques (longueurs, nombre
+    d'enregistrements) : l'examiner avec le reste faisait prendre pour de
+    l'ANSI des fichiers en UTF-8, selon leur seule taille.
+    """
+    if len(data) < 33:
+        return []
+    n = int.from_bytes(data[4:8], "little")
+    entete = int.from_bytes(data[8:10], "little")
+    taille = int.from_bytes(data[10:12], "little")
+    colonnes, place, i = [], 1, 32
+    while i + 32 <= entete and data[i] != 0x0D:
+        largeur = data[i + 16]
+        if data[i + 11:i + 12] == b"C":
+            colonnes.append((place, largeur))
+        place += largeur
+        i += 32
+    sortie = []
+    for k in range(n):
+        debut = entete + k * taille
+        for p, largeur in colonnes:
+            v = data[debut + p:debut + p + largeur].rstrip(b" \0")
+            if v:
+                sortie.append(v)
+    return sortie
+
+
 def looks_like_utf8(data):
     """True si les octets se décodent en UTF-8 ET contiennent au moins un
-    caractère non ASCII (sinon, l'encodage n'a aucune importance)."""
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    return any(ord(c) > 127 for c in text)
+    caractère non ASCII (sinon, l'encodage n'a aucune importance).
+
+    `data` est une suite d'octets ou une liste de valeurs. Un texte coupé par
+    la largeur du champ peut finir au milieu d'un caractère : on le tolère."""
+    accents = False
+    for v in ([data] if isinstance(data, (bytes, bytearray)) else data):
+        try:
+            texte = v.decode("utf-8")
+        except UnicodeDecodeError as e:
+            if e.start < len(v) - 3 or e.reason != "unexpected end of data":
+                return False
+            texte = v[:e.start].decode("utf-8")
+        accents = accents or any(ord(c) > 127 for c in texte)
+    return accents
 
 
 def detect_dbf_encoding(shp_path, fallback=DEFAULT_FALLBACK):
@@ -127,7 +164,8 @@ def detect_dbf_encoding(shp_path, fallback=DEFAULT_FALLBACK):
     ldid = read_ldid(dbf)
 
     # 1) le contenu est-il du UTF-8 ? Cas de Therion, dont l'en-tête ment.
-    if looks_like_utf8(data):
+    textes = textes_dbf(data)
+    if looks_like_utf8(textes):
         declare = []
         if cpg and cpg.upper().replace("_", "-") not in ("UTF-8", "UTF8"):
             declare.append(".cpg annonçait %s" % cpg)
@@ -151,7 +189,7 @@ def detect_dbf_encoding(shp_path, fallback=DEFAULT_FALLBACK):
         return ldid, "octet « language driver » de l'en-tête DBF"
 
     # 3) aucun caractère non ASCII : le choix n'a aucune conséquence
-    if not any(b > 127 for b in data):
+    if not any(b > 127 for v in textes for b in v):
         return "UTF-8", "aucun caractère non ASCII"
 
     return fallback, "octets non valides en UTF-8, encodage Windows supposé"

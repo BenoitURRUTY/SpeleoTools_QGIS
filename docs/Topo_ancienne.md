@@ -1,6 +1,6 @@
 ---
 title: Topo ancienne
-nav_order: 6
+nav_order: 13
 ---
 
 # Topo ancienne — du plan et de la coupe à la polygonale 3D
@@ -189,7 +189,12 @@ grille) et la pente (`atan2(dz, longueur horizontale)`).
 Le fichier Therion s'écrit au choix :
 
 - **cartésien** : `data cartesian from to easting northing altitude`, différences de
-  coordonnées. Aucune ambiguïté de déclinaison : c'est le style par défaut ;
+  coordonnées. C'est le style par défaut. Therion rapporte **toute** direction au
+  nord géographique, y compris des différences de coordonnées : il ferait tourner le
+  réseau de la déclinaison du jour et de la convergence des méridiens (5,6° en Savoie
+  pour 1972). Le fichier déclare donc `declination γ`, qui annule les deux. Les `.th`
+  produits en style cartésien **avant la version 1.8** n'ont pas cette ligne et sont à
+  refaire ;
 - **normal** : `data normal from to length compass clino`. Les azimuts calculés sont
   des **gisements** (rapportés au nord de la grille) ; ils sont convertis en azimuts
   géographiques en ajoutant la convergence des méridiens, et le fichier déclare

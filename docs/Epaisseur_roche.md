@@ -1,6 +1,6 @@
 ---
 title: Épaisseur de roche
-nav_order: 2
+nav_order: 5
 ---
 
 # Épaisseur de roche
@@ -80,8 +80,11 @@ avant (`Traitement → Densifier par intervalle`) ou passer par
 Les topographies contiennent beaucoup de sommets superposés : fin d'une visée et
 début de la suivante, stations partagées entre branches. Ils sont filtrés par une
 **grille de 10 cm** : les coordonnées du point, exprimées **dans le SCR du MNT**,
-sont arrondies à 0,1 m et le couple obtenu sert de clé ; un point dont la clé existe
-déjà est ignoré.
+sont arrondies à 0,1 m et le couple obtenu sert de clé ; de tous les points d'une même
+case, on garde **le plus haut** dans la cavité. Dans un puits, c'est le toit qui donne
+l'épaisseur de roche. Jusqu'à la 1.7 on gardait le premier rencontré, parfois le fond.
+
+Les entités que Therion marque en surface (`_SURFACE` = 1) sont écartées.
 
 Deux conséquences à connaître :
 
