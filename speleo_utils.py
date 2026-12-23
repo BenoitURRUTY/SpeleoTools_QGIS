@@ -556,6 +556,21 @@ def _layer_name_from_path(out_path):
     return os.path.splitext(os.path.basename(out_path))[0]
 
 
+def _groupe_sur_les_rasters(nom):
+    """Groupe posé juste au-dessus du premier raster : les images se voient,
+    et ne cachent ni le plan ni les points déjà affichés."""
+    racine = QgsProject.instance().layerTreeRoot()
+    groupe = racine.findGroup(nom)
+    if groupe is not None:
+        return groupe
+    enfants = racine.children()
+    for i, enfant in enumerate(enfants):
+        noeuds = [enfant] if hasattr(enfant, "layer") else enfant.findLayers()
+        if any(isinstance(n.layer(), QgsRasterLayer) for n in noeuds):
+            return racine.insertGroup(i, nom)
+    return racine.addGroup(nom)
+
+
 def _add_to_mnt_group(path, name, dem_crs, add_to_project=True):
     """Charge un GeoTIFF dans QGIS sous le groupe 'Traitement MNT'.
     'name' est utilisé comme nom d'affichage dans le panneau des couches."""
@@ -569,9 +584,7 @@ def _add_to_mnt_group(path, name, dem_crs, add_to_project=True):
     rl.setCrs(dem_crs)
     QgsProject.instance().addMapLayer(rl, False)
     if add_to_project:
-        root = QgsProject.instance().layerTreeRoot()
-        grp  = root.findGroup("Traitement MNT") or root.addGroup("Traitement MNT")
-        grp.addLayer(rl)
+        _groupe_sur_les_rasters("Traitement MNT").addLayer(rl)
     return rl
 
 

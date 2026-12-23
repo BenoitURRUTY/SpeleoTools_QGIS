@@ -40,7 +40,7 @@ d'images ne sont pas proposés.
 | Prospection karstique | [Prospection.md](Prospection.md) |
 | Prospection sur nuage de points | [Prospection_nuage.md](Prospection_nuage.md) |
 | Coupe de cavité, avec le terrain | [Coupe_speleo.md](Coupe_speleo.md) |
-| Réorienter un plan ou une coupe | [Reorienter.md](Reorienter.md) |
+| Réorienter des couches (boîte à outils) | [Reorienter.md](Reorienter.md) |
 | Coupe géologique | [Coupe_geologique.md](Coupe_geologique.md) |
 | Topo ancienne (plan + coupe → 3D) | [Topo_ancienne.md](Topo_ancienne.md) |
 | — calage des scans (guide détaillé) | [Calage.md](Calage.md) |
@@ -117,6 +117,7 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | `gabarits_therion/` | modèles de projet |
 | `coupe_speleo_core.py`, `coupe_speleo_qgis.py` | coupe de cavité : calcul, puis couches |
 | `karst_nuage.py`, `karst_nuage_qgis.py` | prospection sur nuage : calcul, puis lecture et couches |
+| `topo_image.py` | rotation d'un scan : calcul et fenêtre |
 | `dessin_reorienter.py` | rotation et miroir d'un dessin |
 | `speleo_utils.py` | calculs sans interface : épaisseur, échantillonnage, visualisations MNT, drapage |
 | `karst_core.py` | calculs de la prospection karstique (sans QGIS, donc testables seuls) |

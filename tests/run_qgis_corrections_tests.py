@@ -100,6 +100,39 @@ assert v.crs().authid() == "EPSG:2154"
 print("✔ import d'un modèle 3D seul : puits et altitudes gardés malgré "
       "« Réparer les géométries »")
 
+# ── empilement : rien ne cache le dessin ────────────────────────────
+racine = projet.layerTreeRoot()
+complet = os.path.join(W, "complet")
+shutil.copytree(source, complet)
+dlg.editTherionShpPath.setText(complet)
+dlg.editGroupName.setText("Essai")
+nouveau = os.path.join(W, "pas_encore_cree")
+dlg.editTherionGpkgPath.setText(nouveau)
+dlg.importer_therion(silencieux=True, epsg=2154)
+haut = racine.children()[0]
+assert haut.name() == "Essai"
+assert os.path.isfile(os.path.join(nouveau, "outline2d.gpkg"))
+noms = [n.name() for n in haut.findGroup("2D").findLayers()]
+assert noms == ["Points 2D", "Lignes 2D", "Outline 2D"], noms
+# sans .prj : le système du projet s'il est en mètres, sinon une alerte
+from qgis.core import QgsCoordinateReferenceSystem as Scr
+avant = projet.crs()
+for code, attendu in (("EPSG:2154", "EPSG:2154"), ("EPSG:4326", "")):
+    projet.setCrs(Scr(code))
+    dlg.editGroupName.setText("Essai " + code)
+    c = dlg.importer_therion()
+    assert {l.crs().authid() for l in c.values()} == {attendu}, code
+    assert attendu or not any(l.crs().isValid() for l in c.values())
+    assert "⚠" in dlg.textLogTherion.toPlainText().strip().split("\n")[-1]
+projet.setCrs(avant)
+print("✔ export sans .prj : système du projet repris, ou alerte")
+su._add_to_mnt_group(dem.source(), "relief", dem.crs())
+ordre = [c.name() for c in racine.children()]
+assert ordre.index("Traitement MNT") == ordre.index(dem.name()) - 1, ordre
+assert ordre.index("Traitement MNT") > 0
+print("✔ empilement : points et lignes sur le contour, images du MNT "
+      "au-dessus du MNT et sous la cavité")
+
 # ── visualisations sans couche cachée ───────────────────────────────
 n = len(projet.mapLayers())
 processing.run("speleotools:visualisationsmnt",

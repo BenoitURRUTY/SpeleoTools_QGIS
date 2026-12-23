@@ -23,7 +23,7 @@ topographies anciennes (plan + coupe → polygonale 3D).
 | --- | --- |
 | [Visualisations MNT](Visualisations_MNT.md) | ombrage, SVF, ouverture, SLRM, VAT pour la prospection |
 | [Import Therion](Import_Therion.md) | shapefiles Therion → GeoPackages découpés, stylés, groupés |
-| [Topo ancienne](Topo_ancienne.md) | reconstruire une polygonale 3D depuis un plan et une coupe papier, puis [réorienter](Reorienter.md) le dessin |
+| [Topo ancienne](Topo_ancienne.md) | reconstruire une polygonale 3D depuis un plan et une coupe papier ; tourner un scan |
 
 ### Avancé
 

@@ -943,13 +943,13 @@ class ReorienterAlgorithm(QgsProcessingAlgorithm):
         return "reorienter"
 
     def displayName(self):
-        return "Réorienter un dessin (plan ou coupe)"
+        return "Réorienter des couches (plan ou coupe)"
 
     def group(self):
-        return FAMILLES["base"]
+        return FAMILLES["avance"]
 
     def groupId(self):
-        return "base"
+        return "avance"
 
     def shortHelpString(self):
         return (

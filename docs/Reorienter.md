@@ -1,9 +1,9 @@
 ---
-title: Réorienter un dessin
+title: Réorienter des couches
 nav_order: 8
 ---
 
-# Réorienter un dessin (plan ou coupe)
+# Réorienter des couches (plan ou coupe)
 
 Tourne et retourne un jeu de couches — un plan de cavité, une coupe, n'importe
 quel dessin — pour qu'il tienne sur la planche.
@@ -23,8 +23,10 @@ les documents anciens.
 
 ## Notice d'utilisation
 
-Page **Topo ancienne**, bouton **Réorienter un dessin…** en bas de la fenêtre. Ou dans la boîte à outils :
-`SpeleoTools → 1. Base → Réorienter un dessin (plan ou coupe)`
+Dans la boîte à outils : `SpeleoTools → 2. Avancé → Réorienter des couches (plan ou coupe)`.
+
+Cet outil tourne des **couches vectorielles**. Pour tourner une **image**, un scan par
+exemple, c'est le bouton **Tourner…** de [Topo ancienne](Topo_ancienne.md).
 
 ### Les paramètres
 

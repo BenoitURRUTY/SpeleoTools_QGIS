@@ -37,7 +37,7 @@ effectué (formules, paramètres, algorithmes appelés).
 - [Visualisations MNT](docs/Visualisations_MNT.md)
 - [Topo ancienne](docs/Topo_ancienne.md) et son [guide de calage](docs/Calage.md)
 - [Prospection karstique](docs/Prospection.md) sur MNT et [sur nuage de points](docs/Prospection_nuage.md)
-- [Coupe géologique](docs/Coupe_geologique.md) · [Coupe de cavité](docs/Coupe_speleo.md) · [Réorienter un dessin](docs/Reorienter.md)
+- [Coupe géologique](docs/Coupe_geologique.md) · [Coupe de cavité](docs/Coupe_speleo.md) · [Réorienter des couches](docs/Reorienter.md)
 - [Boîte à outils Processing](docs/Processing.md)
 
 ## Description
@@ -64,7 +64,7 @@ outils de traitement :
 
 | Famille | Outils |
 | --- | --- |
-| **Base** | Traitement MNT, Import Therion, Topo ancienne (avec Réorienter un dessin) |
+| **Base** | Traitement MNT, Import Therion, Topo ancienne |
 | **Avancé** | Therion dans QGIS, Coupe de cavité, Épaisseur de roche |
 | **En développement** | Prospection sur MNT, Prospection sur LiDAR, Coupe géologique |
 
@@ -187,7 +187,7 @@ s'exécutent en tâche de fond (barre de progression et bouton Annuler) :
 | Prospection karstique (candidats) | `speleotools:prospectionkarst` |
 | Prospection karstique sur nuage de points | `speleotools:prospectionnuage` |
 | Coupe de cavité (développée ou projetée) | `speleotools:coupecavite` |
-| Réorienter un dessin (plan ou coupe) | `speleotools:reorienter` |
+| Réorienter des couches (plan ou coupe) | `speleotools:reorienter` |
 | Draper une polyligne sur le MNT (3D) | `speleotools:drapagemnt` |
 
 ```python
@@ -494,6 +494,7 @@ SpeleoTools/
 ├── speleo_compat.py             # Compatibilité QGIS 3/4 (QVariant ↔ QMetaType)
 ├── speleo_provider.py           # Algorithmes Processing
 ├── topo_ancienne_core.py        # Topo ancienne : calculs (sans QGIS, testable)
+├── topo_image.py                # Tourner un scan : calcul et fenêtre
 ├── dessin_reorienter.py         # Réorientation d'un dessin : liaison QGIS
 ├── coupe_speleo_core.py         # Coupe de cavité : calculs (sans QGIS, testable)
 ├── coupe_speleo_qgis.py         # Coupe de cavité : liaison QGIS

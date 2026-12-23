@@ -221,7 +221,6 @@ class InterfaceMixin:
         menu.setIconSize(QtCore.QSize(20, 20))
         menu.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         menu.setExpandsOnDoubleClick(False)
-        self._ui_bouton_reorienter()
         for cle, titre, pages in FAMILLES:
             famille = QtWidgets.QTreeWidgetItem(menu)
             famille.setData(0, Qt.UserRole, "famille:" + cle)
@@ -304,19 +303,11 @@ class InterfaceMixin:
         "tabProspect": (("btnRunProspect",), "progressProspect", "textLog"),
         "tabTherion": (("btnRunTherion",), "progressTherion",
                        "textLogTherion"),
-        "tabTopoAncienne": (("btnTaReorienter", "btnTaRun"), "progressTa",
-                            "textLogTa"),
+        "tabTopoAncienne": (("btnTaRun",), "progressTa", "textLogTa"),
         "tabThickness": (("btnRunThickness",), "progressThickness", None),
         "tabCoupeGeol": (("btnCgRun", "btnCgEditer"), "progressCg",
                          "textLogCg"),
     }
-
-    def _ui_bouton_reorienter(self):
-        """Topo ancienne : le dessin se tourne depuis sa page."""
-        self.btnTaReorienter = b = QtWidgets.QPushButton("Réorienter un dessin…")
-        b.setToolTip("Tourner ou retourner un plan ou une coupe, toutes ses "
-                     "couches ensemble.")
-        b.clicked.connect(lambda _=False: self._ui_lancer("outil:reorienter"))
 
     def _ui_habiller(self, page, contenu, en_developpement):
         titre, phrase, doc, _icone = PAGES[page]
@@ -436,8 +427,7 @@ class InterfaceMixin:
         for i, nom in enumerate(boutons):
             b = getattr(self, nom)
             b.setStyleSheet("")
-            b.setProperty("role", "etape" if nom in (
-                "btnCgEditer", "btnTaReorienter") else "principal")
+            b.setProperty("role", "etape" if nom == "btnCgEditer" else "principal")
             b.setCursor(Qt.PointingHandCursor)
             b.setText(b.text().replace("▶", "").strip())
             ligne.addWidget(b)
@@ -503,7 +493,8 @@ class InterfaceMixin:
             if e is not None:
                 e.setStyleSheet("")
                 e.setProperty("role", "aide")
-        for nom in ("btnTaLoadPlan", "btnTaCalibPlan",
+        for nom in ("btnTaLoadPlan", "btnTaCalibPlan", "btnTaTournerPlan",
+                    "btnTaTournerCoupe",
                     "btnTaLoadCoupe", "btnTaCalibCoupe", "btnCgPickLine"):
             b = getattr(self, nom)
             b.setStyleSheet("")
@@ -623,10 +614,12 @@ class InterfaceMixin:
     def _ui_retenir_fenetre(self):
         retenir("geometrie", self.saveGeometry())
 
-    def annoncer(self, message):
+    def annoncer(self, message, alerte=False):
         """Une réussite se dit en passant, sans fenêtre à fermer."""
         try:
-            self.iface.messageBar().pushSuccess("SpeleoTools", message)
+            barre = self.iface.messageBar()
+            (barre.pushWarning if alerte else barre.pushSuccess)(
+                "SpeleoTools", message)
         except Exception:                             # pragma: no cover
             self.log(message)
 

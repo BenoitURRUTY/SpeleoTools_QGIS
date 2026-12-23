@@ -1,5 +1,32 @@
 # Journal des versions
 
+## 1.9.3
+
+- **Topo ancienne, Tourner…** : un bouton à côté de *Charger*, pour le plan et pour la coupe,
+  remet droit un scan couché, à l'envers ou penché. Quarts de tour, angle libre, ou deux clics
+  sur une ligne à redresser, avec aperçu. L'original n'est pas modifié.
+- **Réorienter un dessin** quitte la page Topo ancienne : il ne tournait que des couches
+  vectorielles. Il reste dans la boîte à outils, « 2. Avancé », sous le nom « Réorienter des
+  couches » et avec le même identifiant.
+
+## 1.9.2
+
+### Corrigé
+
+- **Import Therion** : le contour se plaçait au-dessus des lignes, des aires et des points et
+  les cachait. L'ordre est rétabli, et le groupe se pose en haut du panneau.
+- **Import Therion** : quand Therion n'écrit pas de `.prj`, les couches arrivaient dans un
+  système géographique indéfini, donc nulle part sur la carte. Elles prennent celui du
+  projet, avec un message pour le vérifier.
+- **Import Therion** : un dossier de sortie tapé à la main et pas encore créé était ignoré,
+  et les fichiers partaient dans `GPKG`. Il est créé.
+- **Traitement MNT** : les images se rangeaient sous le MNT, donc cachées. Elles se posent
+  juste au-dessus.
+
+### Documentation
+
+- **Prise en main** : une partie détaillée et illustrée pour chaque outil de base.
+
 ## 1.9.1
 
 ### Retiré

@@ -35,6 +35,13 @@ de points récupère X, Y, Z et le nom `station@survey`.
 
 Tous les détails, les budgets d'erreur et le choix du nord : [Calage.md](Calage.md).
 
+**Tourner…**, à côté de *Charger*, remet droit un scan couché, à l'envers ou penché : quarts
+de tour, angle au centième de degré, ou deux clics sur une ligne qui doit être horizontale,
+verticale ou au nord. Une copie `<scan>_tourne` est écrite à côté de l'original et chargée ;
+les points déjà cliqués sur l'ancienne image sont oubliés. Le bouton existe aussi pour la
+coupe. Les quarts de tour ne modifient aucun pixel ; les autres angles rééchantillonnent
+l'image une seule fois, toujours depuis l'original.
+
 ### ② Coupe
 
 Charger le scan, choisir **développée** ou **projetée** (azimut α), cliquer la barre
@@ -64,11 +71,6 @@ fichier Therion, puis **Calculer la polygonale 3D**.
 
 Choisir une couche de stations d'un levé fiable et **Comparer** : écarts par station,
 statistiques, couche de vecteurs d'écart.
-
-### Réorienter le dessin
-
-Le bouton **Réorienter un dessin…**, en bas de la fenêtre, tourne ou retourne un plan ou
-une coupe avec toutes ses couches. Voir [Réorienter un dessin](Reorienter.md).
 
 ### Ce qui sort
 

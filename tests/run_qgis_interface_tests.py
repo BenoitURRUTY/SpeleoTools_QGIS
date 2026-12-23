@@ -152,11 +152,8 @@ for page in ui.PAGES:
         assert page.split(":")[1] in connus, page
     fiche = ui.PAGES[page][2]
     assert os.path.isfile(os.path.join(os.path.dirname(ICI), "docs", fiche))
-dlg.btnTaReorienter.click()
-assert appels[-1] == ("speleotools:reorienter", {})
 assert not {"dolines", "profildeveloppe"} & connus
-print("✔ les outils de traitement s'ouvrent déjà remplis ; Réorienter est "
-      "dans Topo ancienne")
+print("✔ les outils de traitement s'ouvrent déjà remplis")
 
 # ── thème sombre ────────────────────────────────────────────────────
 sombre = QtGui.QPalette()

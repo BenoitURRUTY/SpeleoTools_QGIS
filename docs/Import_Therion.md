@@ -68,7 +68,7 @@ Les couches sont chargées dans un groupe :
   📁 3D    Stations · Cheminements · Parois
 ```
 
-L'ordre d'affichage est voulu : les points au-dessus, l'outline en fond.
+Le groupe se pose en haut du panneau, les points au-dessus et l'outline en fond.
 
 ## Méthode
 

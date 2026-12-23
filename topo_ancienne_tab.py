@@ -123,6 +123,9 @@ class TopoAncienneMixin:
         # Plan
         self.btnTaBrowsePlan.clicked.connect(lambda: self._ta_browse_image(self.editTaPlanPath))
         self.btnTaLoadPlan.clicked.connect(lambda: self._ta_load_raw("plan"))
+        self.btnTaTournerPlan.clicked.connect(lambda: self._ta_tourner("plan"))
+        self.btnTaTournerCoupe.clicked.connect(lambda: self._ta_tourner("coupe"))
+        self._ta_tournees = {}       # copie tournée → (original, angle, miroir)
         self.radioTaPlanGeoref.toggled.connect(self._ta_toggle_plan_method)
         self.radioTaPlan2Pts.toggled.connect(self._ta_toggle_plan_method)
         self.radioTaPlanNorth.toggled.connect(self._ta_toggle_plan_method)
@@ -338,6 +341,68 @@ class TopoAncienneMixin:
         except Exception as e:
             self._talog("[ERREUR] %s" % e)
             QtWidgets.QMessageBox.critical(self, "Topo ancienne", str(e))
+
+    def _ta_tourner(self, role):
+        """Remet un scan droit, puis charge la copie tournée."""
+        from . import topo_image
+        edit = self.editTaPlanPath if role == "plan" else self.editTaCoupePath
+        if not os.path.isfile(edit.text().strip()):
+            self._ta_browse_image(edit)
+        src = edit.text().strip()
+        if not os.path.isfile(src):
+            return
+        if role == "plan" and self.radioTaPlanGeoref.isChecked():
+            QtWidgets.QMessageBox.information(
+                self, "Topo ancienne",
+                "Ce plan est déclaré déjà géoréférencé : le tourner lui ferait "
+                "perdre sa place. Choisissez une autre méthode de calage.")
+            return
+        # on repart toujours de l'original : tourner deux fois n'abîme rien
+        origine, angle, miroir = self._ta_tournees.get(
+            os.path.normcase(src), (src, 0.0, False))
+        if not os.path.isfile(origine):
+            origine, angle, miroir = src, 0.0, False
+        try:
+            fenetre = topo_image.TournerImage(origine, angle, miroir, self)
+            if not fenetre.exec_():
+                return
+            angle = fenetre.spinAngle.value()
+            miroir = fenetre.caseMiroir.isChecked()
+            sortie = topo_image.nom_libre(origine)
+            QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                topo_image.tourner_image(
+                    origine, sortie, angle, miroir,
+                    lambda part: self.progressTa.setValue(int(100 * part)))
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
+                self.progressTa.setValue(0)
+        except Exception as e:
+            self._talog("[ERREUR] %s" % e)
+            QtWidgets.QMessageBox.critical(self, "Topo ancienne", str(e))
+            return
+        self._ta_tournees[os.path.normcase(sortie)] = (origine, angle, miroir)
+        self._ta_oublier_clics(role)
+        for lyr in list(QgsProject.instance().mapLayers().values()):
+            if (lyr.customProperty(PROP + "role") == role
+                    and " brut — " in lyr.name()):      # l'image d'avant
+                QgsProject.instance().removeMapLayer(lyr.id())
+        edit.setText(sortie)
+        self._talog("Image tournée de %.2f°%s : %s"
+                    % (angle, " et retournée" if miroir else "", sortie))
+        self._ta_load_raw(role)
+
+    def _ta_oublier_clics(self, role):
+        """Les points déjà cliqués visaient l'image d'avant."""
+        for cle, etiquette in (
+                (("p1", self.lblTaP1Px), ("p2", self.lblTaP2Px),
+                 ("entry", self.lblTaEntryPx), ("scale", self.lblTaScalePx),
+                 ("north", self.lblTaNorthPx)) if role == "plan" else
+                (("cscale", self.lblTaCoupeScalePx),
+                 ("cref", self.lblTaCoupeRefPx))):
+            self._ta_picks.pop(cle, None)
+            etiquette.setText("— non cliqué —")
+            etiquette.setStyleSheet("color:#9E9E9E;")
 
     def _ta_pixel_from_map(self, layer, map_pt):
         """Point canevas → (col, row) dans l'image source du raster."""

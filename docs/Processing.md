@@ -33,7 +33,7 @@ utilisable autrement.
 | Prospection karstique | `speleotools:prospectionkarst` | MNT, profil de recherche | cuvettes, bassins, candidats |
 | Prospection sur nuage de points | `speleotools:prospectionnuage` | nuage classé, emprise | trous, minima, échos sous le sol, MNT fin |
 | Coupe de cavité | `speleotools:coupecavite` | visées 3D, stations, MNT, coupe de Therion | galeries, terrain, liaisons, stations |
-| Réorienter un dessin | `speleotools:reorienter` | couches, angle ou ligne de référence | GeoPackage |
+| Réorienter des couches | `speleotools:reorienter` | couches, angle ou ligne de référence | GeoPackage |
 | Drapage sur le MNT | `speleotools:drapagemnt` | MNT, polyligne, pas | polyligne 3D |
 
 Chaque algorithme affiche son aide dans le panneau de droite : elle reprend l'essentiel

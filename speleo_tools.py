@@ -708,12 +708,17 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         shp_path = os.path.normpath(shp_path) + os.sep
 
         gpkg_path_txt = self.editTherionGpkgPath.text().strip()
-        if gpkg_path_txt and os.path.isdir(gpkg_path_txt):
+        if gpkg_path_txt:
             outputs_path = os.path.normpath(gpkg_path_txt) + os.sep
         else:
             outputs_path = os.path.join(
                 os.path.dirname(shp_path.rstrip(os.sep)), "GPKG") + os.sep
-        os.makedirs(outputs_path, exist_ok=True)
+        try:
+            os.makedirs(outputs_path, exist_ok=True)
+        except OSError as e:
+            QtWidgets.QMessageBox.warning(
+                self, "Erreur", "Dossier de sortie impossible à créer : %s" % e)
+            return None
 
         repair_geom = self.chkRepairGeom.isChecked()
         add_alt     = self.chkAddAlt.isChecked()
@@ -746,6 +751,15 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
                 "-fmt esri » : l'onglet Therion peut les ajouter au thconfig.")
             return None
 
+        # Therion n'écrit pas toujours le .prj : on prend alors le système du
+        # thconfig, sinon celui du projet s'il est en mètres.
+        secours = QgsCoordinateReferenceSystem()
+        if epsg:
+            secours = QgsCoordinateReferenceSystem("EPSG:%d" % epsg)
+        elif not silencieux and not QgsProject.instance().crs().isGeographic():
+            secours = QgsProject.instance().crs()
+        sans_prj = []
+
         def _open(name):
             """Charge un SHP Therion (encodage du texte compris) et répare ses
             géométries si demandé."""
@@ -753,8 +767,10 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
             if not os.path.isfile(path):
                 return None
             lyr = self._open_therion_shp(path, name, repair_geom)
-            if lyr is not None and not lyr.crs().isValid() and epsg:
-                lyr.setCrs(QgsCoordinateReferenceSystem("EPSG:%d" % epsg))
+            if lyr is not None and not lyr.crs().isValid() \
+                    and secours.isValid():
+                lyr.setCrs(secours)
+                sans_prj.append(name)
             return lyr
 
         gpkg_map = {}
@@ -865,7 +881,8 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         root  = QgsProject.instance().layerTreeRoot()
         group = None
         if use_group:
-            group = root.findGroup(group_name) or root.addGroup(group_name)
+            group = (root.findGroup(group_name)
+                     or root.insertGroup(0, group_name))
 
         def _subgroup(parent, name):
             if parent is None:
@@ -886,18 +903,21 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
                 return None
             if path.lower().endswith(".shp"):        # GPKG est toujours en UTF-8
                 lyr.setProviderEncoding(self._therion_encoding(path)[0])
-            if not lyr.crs().isValid() and epsg:
-                lyr.setCrs(QgsCoordinateReferenceSystem("EPSG:%d" % epsg))
+            if not lyr.crs().authid() and lyr.crs().description().startswith(
+                    "Undefined"):       # GDAL le dit géographique : c'est faux
+                lyr.setCrs(QgsCoordinateReferenceSystem())
+            if not lyr.crs().isValid() and secours.isValid():
+                lyr.setCrs(secours)
             if qml and os.path.isfile(qml):
                 lyr.loadNamedStyle(qml)
                 self._tlog(f"   🎨 Style {os.path.basename(qml)} → {name}")
             QgsProject.instance().addMapLayer(lyr, False)
-            (subgrp or root).addLayer(lyr)
+            (subgrp or root).insertLayer(0, lyr)
             chargees[name] = lyr
             return lyr
 
         # Ordre visuel (haut → bas) : Points · Lignes · Aires · Outline
-        # QGIS place chaque couche ajoutée en haut du groupe : on ajoute à l'envers
+        # chaque couche se pose en haut du groupe : on ajoute donc à l'envers
         _load(gpkg_map.get('outline2d', outputs_path + 'outline2d.gpkg'),
               "Outline 2D", grp2d, styles.get('outline2d'))
         if areas_gpkg:
@@ -917,11 +937,20 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         self.progressTherion.setValue(100)
         self._tlog("✅ Import Therion terminé.")
 
+        alerte = ""
         if any(not l.crs().isValid() for l in chargees.values()):
-            self._tlog("⚠ Couches sans système de coordonnées : ajoutez « cs "
-                       "EPSG:2154 » (ou le vôtre) au thconfig.")
+            alerte = ("Couches sans système de coordonnées. Donnez au projet "
+                      "le système de votre topographie (EPSG:2154 en France), "
+                      "puis recommencez l'import.")
+        elif sans_prj and not epsg:
+            alerte = ("Therion n'a pas écrit le système de coordonnées : "
+                      "celui du projet (%s) a été repris. Vérifiez que c'est "
+                      "le bon." % secours.authid())
+        if alerte:
+            self._tlog("⚠ " + alerte)
         if not silencieux:
-            self.annoncer(f"Couches importées dans le groupe « {group_name} »")
+            self.annoncer(alerte or "Couches importées dans le groupe "
+                          "« %s »" % group_name, bool(alerte))
         return chargees
 # -------------------------------------------------
 # Classe Plugin QGIS standard

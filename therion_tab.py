@@ -1803,7 +1803,7 @@ class TherionMixin:
         styles = self._th_decharger(sortie)
         os.makedirs(sortie, exist_ok=True)
         racine = QgsProject.instance().layerTreeRoot()
-        parent = racine.findGroup(nom) or racine.addGroup(nom)
+        parent = racine.findGroup(nom) or racine.insertGroup(0, nom)
         groupe = parent.findGroup(titre) or parent.addGroup(titre)
         chargees = []
         for n, libelle, qml in (
