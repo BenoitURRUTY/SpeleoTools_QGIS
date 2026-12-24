@@ -17,6 +17,8 @@ FICHES = [
     ("Notice.md", None),
     ("Prise_en_main.md", "prise-en-main"),
     ("Therion.md", "therion"),
+    ("Conversion.md", "conversion"),
+    ("Reseau.md", "reseau"),
     ("Import_Therion.md", "import-therion"),
     ("Epaisseur_roche.md", "epaisseur-roche"),
     ("Visualisations_MNT.md", "visualisations-mnt"),

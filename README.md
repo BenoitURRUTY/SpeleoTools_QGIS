@@ -33,6 +33,8 @@ effectué (formules, paramètres, algorithmes appelés).
 
 - [Notice générale](docs/Notice.md) — installation, conventions, où est le code
 - [Onglet Therion](docs/Therion.md) et [toutes les options du thconfig](docs/Options_thconfig.md)
+- [Convertir une topo](docs/Conversion.md) d'un autre logiciel vers Therion, ou l'inverse
+- [Réunir des topos, mettre à jour un projet](docs/Reseau.md)
 - [Import Therion](docs/Import_Therion.md) · [Épaisseur de roche](docs/Epaisseur_roche.md)
 - [Visualisations MNT](docs/Visualisations_MNT.md)
 - [Topo ancienne](docs/Topo_ancienne.md) et son [guide de calage](docs/Calage.md)
@@ -47,6 +49,10 @@ effectué (formules, paramètres, algorithmes appelés).
 ### Pourquoi SpeleoTools ?
 
 - ✅ **Therion depuis QGIS** : créer un projet depuis un `.th`, régler le thconfig, compiler, comprendre les erreurs, charger plan, 3D et coupe
+- ✅ **Conversion vers Therion** : Visual Topo, TopoCalc'R, TopoDroid, Compass, Toporobot, GHTopo, PocketTopo, Survex, Walls, cSurvey et tableurs, anciens formats compris
+- ✅ **Export** d'un relevé ou d'un projet Therion vers Survex, Compass et Visual Topo
+- ✅ **Réunion de plusieurs relevés** en un seul réseau : visées communes, contradictions, jonctions, origine de chaque visée
+- ✅ **Mise à jour d'un projet Therion** depuis un relevé plus récent, sans toucher au travail fait à la main
 - ✅ **Coupe + terrain** : le profil du sol au-dessus de la coupe développée ou projetée
 - ✅ **Import Therion facilité** : conversion automatique SHP → GPKG avec styles
 - ✅ **Épaisseur de roche** au-dessus de la cavité
@@ -64,8 +70,8 @@ outils de traitement :
 
 | Famille | Outils |
 | --- | --- |
-| **Base** | Traitement MNT, Import Therion, Topo ancienne |
-| **Avancé** | Therion dans QGIS, Coupe de cavité, Épaisseur de roche |
+| **Base** | Traitement MNT, Convertir une topo, Import Therion, Topo ancienne |
+| **Avancé** | Therion dans QGIS, Réunir des topos, Mettre à jour un projet, Coupe de cavité, Épaisseur de roche |
 | **En développement** | Prospection sur MNT, Prospection sur LiDAR, Coupe géologique |
 
 Un clic sur le nom d'une famille l'ouvre ou la referme. La fenêtre rouvre là où vous
@@ -169,6 +175,7 @@ Les outils existants qui reconstruisent une polygonale 3D à partir d'un plan et
 | [rvt-py](https://pypi.org/project/rvt-py/) (`pip install rvt-py`) | SVF, ouverture, SLRM, VAT | Ombrage et pente restent disponibles via GDAL |
 | scipy | Lissage du VAT | VAT non lissé |
 | matplotlib | Aperçu et figure de la coupe géologique | Couches, SVG et GPKG produits quand même |
+| [shapely](https://pypi.org/project/shapely/) 2 | Galeries fermées dans le dessin converti de TopoCalc'R | Méthode plus simple, à reprendre davantage |
 
 Tout est optionnel sauf numpy, fourni avec QGIS. Les paquets Python s'installent par
 `Extensions → SpeleoTools → Vérifier les dépendances`.

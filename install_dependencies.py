@@ -43,6 +43,8 @@ DEPENDENCIES: list[Dep] = [
         "Lissage du VAT (optionnel)"),
     Dep("matplotlib", "matplotlib", None,   False,
         "Aperçu et figure de la coupe géologique (optionnel)"),
+    Dep("shapely",    "shapely",    "2.0",  False,
+        "Galeries fermées dans le dessin converti de TopoCalc'R (optionnel)"),
 ]
 
 

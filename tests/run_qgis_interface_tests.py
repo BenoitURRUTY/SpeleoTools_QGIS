@@ -52,9 +52,10 @@ dlg.show()
 familles = [dlg.menuOutils.topLevelItem(i) for i in range(3)]
 contenu = {f.data(0, QtCore.Qt.UserRole + 1): [
     f.child(i).text(0) for i in range(f.childCount())] for f in familles}
-assert contenu["Base"] == ["Traitement MNT", "Import Therion",
+assert contenu["Base"] == ["Traitement MNT", "Convertir une topo", "Import Therion",
                            "Topo ancienne"], contenu
-assert contenu["Avancé"] == ["Therion dans QGIS", "Coupe de cavité",
+assert contenu["Avancé"] == ["Therion dans QGIS", "Réunir des topos",
+                             "Mettre à jour un projet", "Coupe de cavité",
                              "Épaisseur de roche"]
 assert contenu["En développement"] == [
     "Prospection sur MNT", "Prospection sur LiDAR", "Coupe géologique"]
@@ -87,7 +88,9 @@ for page, (boutons, _barre, _journal) in dlg._PIEDS.items():
     dlg.ouvrir_page(page)
     app.processEvents()
     assert any(getattr(dlg, b).isVisible() for b in boutons), page
-    champs = dlg._ui_pages[page].findChildren(QtWidgets.QComboBox)
+    champs = dlg._ui_pages[page].findChildren(QtWidgets.QComboBox) or \
+        page in ("tabReunir", "tabMiseAJour") and dlg._ui_pages[
+            page].findChildren(QtWidgets.QLineEdit)
     assert page.startswith("outil:") or champs or page == "tabTherion", page
 print("✔ chaque outil garde son bouton d'action, toujours visible en bas")
 

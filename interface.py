@@ -17,9 +17,10 @@ DOC = "https://github.com/BenoitURRUTY/SpeleoTools_QGIS/blob/main/docs/"
 
 #: clé, titre, pages. `outil:x` ouvre l'algorithme de traitement `x`.
 FAMILLES = (
-    ("base", "Base", ("tabProspect", "tabTherion", "tabTopoAncienne")),
-    ("avance", "Avancé", ("pageTherion", "outil:coupecavite",
-                          "tabThickness")),
+    ("base", "Base", ("tabProspect", "tabConversion", "tabTherion",
+                      "tabTopoAncienne")),
+    ("avance", "Avancé", ("pageTherion", "tabReunir", "tabMiseAJour",
+                          "outil:coupecavite", "tabThickness")),
     ("dev", "En développement", ("outil:prospectionkarst",
                                  "outil:prospectionnuage", "tabCoupeGeol")),
 )
@@ -29,6 +30,16 @@ PAGES = {
     "tabProspect": (
         "Traitement MNT", "Faire ressortir le relief d'un MNT : ombrages, "
         "vue du ciel, relief local.", "Visualisations_MNT.md", "relief"),
+    "tabConversion": (
+        "Convertir une topo", "Passer un relevé d'un logiciel à un autre : "
+        "vers Therion, Survex, Compass ou Visual Topo.",
+        "Conversion.md", "conversion"),
+    "tabReunir": (
+        "Réunir des topos", "Faire un seul réseau de plusieurs relevés, sans "
+        "compter deux fois la même visée.", "Reseau.md", "reunir"),
+    "tabMiseAJour": (
+        "Mettre à jour un projet", "Ajouter à un projet Therion les visées "
+        "d'un relevé plus récent, et rien d'autre.", "Reseau.md", "maj"),
     "tabTherion": (
         "Import Therion", "Charger dans QGIS les shapefiles produits par "
         "Therion : plan, modèle 3D, stations.", "Import_Therion.md", "import"),
@@ -73,6 +84,12 @@ BESOINS = {
 DESSINS = {
     "relief": "M2 19 L9 7 L13 13 L16 9 L22 19 Z",
     "import": "M12 3 V14 M7.5 10 L12 14.5 L16.5 10 M4 16 V20 H20 V16",
+    "conversion": "M3 8 H18 M14 4 L18 8 L14 12 M21 16 H6 M10 12 L6 16 "
+                  "L10 20",
+    "reunir": "M5 4 V8 C5 13 12 12 12 17 V21 M19 4 V8 C19 13 12 12 12 17 "
+              "M9 18 L12 21 L15 18",
+    "maj": "M20 12 A8 8 0 1 1 17.5 6.2 M20 3 V7.5 H15.5 M12 8.5 V15.5 "
+           "M8.5 12 H15.5",
     "papier": "M6 3 H15 L19 7 V21 H6 Z M15 3 V7 H19 M9 12 L12 10 L15 13 "
               "L13 17 L9 16",
     "engrenage": "M12 8.5 A3.5 3.5 0 1 0 12 15.5 A3.5 3.5 0 1 0 12 8.5 "
@@ -301,6 +318,11 @@ class InterfaceMixin:
     #: page : (bouton principal, barre de progression, journal)
     _PIEDS = {
         "tabProspect": (("btnRunProspect",), "progressProspect", "textLog"),
+        "tabConversion": (("btnRunConversion",), "progressConversion",
+                          "textLogConversion"),
+        "tabReunir": (("btnRunReunir",), "progressReunir", "textLogReunir"),
+        "tabMiseAJour": (("btnRunMiseAJour",), "progressMiseAJour",
+                         "textLogMiseAJour"),
         "tabTherion": (("btnRunTherion",), "progressTherion",
                        "textLogTherion"),
         "tabTopoAncienne": (("btnTaRun",), "progressTa", "textLogTa"),

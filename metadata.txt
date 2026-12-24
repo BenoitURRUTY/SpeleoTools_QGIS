@@ -2,14 +2,14 @@
 name=SpeleoTools
 qgisMinimumVersion=3.22
 qgisMaximumVersion=3.99
-description=Outils spéléo et karst pour QGIS : projets Therion (création depuis un .th, thconfig, compilation), import Therion, épaisseur roche, prospection sur MNT et sur nuage de points, coupes de cavité avec profil de terrain, réorientation des plans et des coupes, topographies anciennes, coupes géologiques.
-version=1.9.4
+description=Outils spéléo et karst pour QGIS : conversion des topos entre logiciels, réunion de relevés, projets Therion (création depuis un .th, thconfig, compilation), import Therion, épaisseur roche, prospection sur MNT et sur nuage de points, coupes de cavité avec profil de terrain, réorientation des plans et des coupes, topographies anciennes, coupes géologiques.
+version=1.11.1
 author=Benoit Urruty
 email=b.urruty77@gmail.com
 about=Plugin QGIS pour la spéléologie.
 icon=icon.png
 category=Vector
-tags=speleology,karst,cave,therion,dem,lidar,geology,cross section,spéléologie,topographie,coupe géologique
+tags=speleology,visual topo,compass,topodroid,toporobot,survex,karst,cave,therion,dem,lidar,geology,cross section,spéléologie,topographie,coupe géologique
 homepage=https://github.com/BenoitURRUTY/SpeleoTools_QGIS
 repository=https://github.com/BenoitURRUTY/SpeleoTools_QGIS
 tracker=https://github.com/BenoitURRUTY/SpeleoTools_QGIS/issues
@@ -18,6 +18,14 @@ experimental=False
 deprecated=False
 hasProcessingProvider=yes
 changelog=
+    1.11.1 - Lecture des projets Therion : étalonnage du clinomètre Vulcain et des
+          visées inverses corrigé
+    1.11 - Export vers Survex, Compass et Visual Topo ; Réunir des topos : un seul
+          réseau depuis plusieurs relevés, sans doublon ; Mettre à jour un projet :
+          ajoute à un projet Therion les visées d'un relevé plus récent
+    1.10 - Convertir une topo : Visual Topo, TopoCalc'R (toutes versions depuis
+          2011), TopoDroid, Compass, Toporobot, GHTopo, PocketTopo, Survex, Walls,
+          cSurvey et tableurs vers un projet Therion prêt à compiler
     1.9.4 - Coupe de cavité : un seul trait de terrain bien visible, une bande
           claire autour ; image VAT réparée sur les MNT qui ont des trous
     1.9.3 - Topo ancienne : bouton Tourner… pour remettre droit un scan couché,

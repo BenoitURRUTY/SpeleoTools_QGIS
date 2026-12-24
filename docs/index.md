@@ -22,6 +22,7 @@ topographies anciennes (plan + coupe → polygonale 3D).
 | Outil | En deux mots |
 | --- | --- |
 | [Visualisations MNT](Visualisations_MNT.md) | ombrage, SVF, ouverture, SLRM, VAT pour la prospection |
+| [Convertir une topo](Conversion.md) | Visual Topo, TopoCalc'R, TopoDroid, Compass, Toporobot, Survex, tableurs… vers Therion, et de Therion vers Survex, Compass, Visual Topo |
 | [Import Therion](Import_Therion.md) | shapefiles Therion → GeoPackages découpés, stylés, groupés |
 | [Topo ancienne](Topo_ancienne.md) | reconstruire une polygonale 3D depuis un plan et une coupe papier ; tourner un scan |
 
@@ -30,6 +31,8 @@ topographies anciennes (plan + coupe → polygonale 3D).
 | Outil | En deux mots |
 | --- | --- |
 | [Therion](Therion.md) | créer un projet depuis un `.th`, régler le [thconfig](Options_thconfig.md), compiler, charger, contrôler les boucles |
+| [Réunir des topos](Reseau.md) | un seul réseau depuis plusieurs relevés : visées communes, contradictions, jonctions |
+| [Mettre à jour un projet](Reseau.md) | ajouter à un projet Therion les visées d'un relevé plus récent, et rien d'autre |
 | [Épaisseur de roche](Epaisseur_roche.md) | distance verticale entre la cavité et la surface |
 | [Coupe de cavité](Coupe_speleo.md) | coupe développée ou projetée, avec le profil du terrain au-dessus |
 
@@ -71,7 +74,7 @@ image raster ou WMS.
 3. Le plugin apparaît dans la barre d'outils et dans le menu `Extensions`, et ajoute un
    groupe **SpeleoTools** à la boîte à outils de traitement.
 
-QGIS 3.22 ou plus récent suffit. Therion n'est nécessaire que pour son onglet. rvt-py, scipy et matplotlib
+QGIS 3.22 ou plus récent suffit. Therion n'est nécessaire que pour son onglet. rvt-py, scipy, matplotlib et shapely
 ne servent qu'à certaines fonctions et restent optionnels — voir la
 [notice générale](Notice.md).
 

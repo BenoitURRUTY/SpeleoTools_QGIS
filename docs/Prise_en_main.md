@@ -11,15 +11,19 @@ partie se lit seule : allez droit à celle qu'il vous faut.
 | Vous avez… | Vous voulez… | Outil |
 | --- | --- | --- |
 | un MNT | repérer dolines, gouffres et ruptures de pente | [Traitement MNT](#traitement-mnt) |
+| un fichier Visual Topo, TopoCalc'R, TopoDroid, Compass, un vieux tableau… | le passer en Therion | [Convertir une topo](#convertir-une-topo) |
+| un relevé ou un projet Therion | l'envoyer à quelqu'un qui a Survex, Compass ou Visual Topo | [Convertir une topo](#envoyer-à-un-autre-logiciel) |
+| plusieurs relevés d'un même réseau | en faire un seul, sans doublon | [Réunir des topos](Reseau.md) |
+| un projet Therion et un relevé plus récent | ajouter ce qui manque | [Mettre à jour un projet](Reseau.md) |
 | un dossier exporté par Therion | voir la cavité sur la carte | [Import Therion](#import-therion) |
 | un vieux plan et sa coupe, sur papier | en tirer une polygonale 3D | [Topo ancienne](#topo-ancienne) |
 | un scan couché, à l'envers ou penché | le remettre droit | [Topo ancienne, Tourner…](#un-scan-couché-ou-penché--tournez-le) |
-| un relevé `.th` ou un export TopoDroid | faire le projet de bout en bout | [Projet Therion](#un-projet-therion-complet) |
+| un relevé `.th` | faire le projet de bout en bout | [Projet Therion](#un-projet-therion-complet) |
 
 ## Installer et ouvrir
 
 Il faut QGIS 3.22 ou plus récent. Dans QGIS : `Extensions → Installer/Gérer les
-extensions → Installer depuis un ZIP`, choisissez `SpeleoTools_1.9.4.zip`, puis cliquez
+extensions → Installer depuis un ZIP`, choisissez `SpeleoTools_1.11.1.zip`, puis cliquez
 sur l'icône SpeleoTools de la barre d'outils.
 
 Avant de commencer, réglez le **système de coordonnées du projet** (en bas à droite de
@@ -91,6 +95,53 @@ manque : menu `Extensions → SpeleoTools → Vérifier les dépendances`. L'omb
 marchent sans lui.
 
 [Fiche complète](Visualisations_MNT.md)
+
+## Convertir une topo
+
+Passe en Therion un relevé fait avec un autre logiciel : Visual Topo, TopoCalc'R, TopoDroid,
+Compass, Toporobot, GHTopo, PocketTopo, Survex, Walls, cSurvey, ou un simple tableau.
+
+![La page Convertir une topo](images/conversion.png)
+
+### Pas à pas
+
+1. **Choisir…** : prenez un fichier, ou plusieurs d'un coup. Le format est reconnu tout seul.
+2. **Lisez le résumé** : nombre de visées, longueur, dénivelé, dates. Comparez avec ce que donnait
+   le logiciel d'origine. Les lignes ⚠ disent ce qui est à vérifier.
+3. **Format** : laissez « Un projet Therion ».
+4. **Créer dans** : le dossier de vos topographies. Un sous-dossier sera créé, rien n'est écrasé.
+5. **Convertir en Therion**.
+6. **Compiler dans QGIS…** ouvre le projet : **Compiler**, puis **Charger dans QGIS**.
+
+Le dossier créé contient le relevé `.th`, un thconfig prêt à compiler, une copie de votre
+fichier dans `Source` et `CONVERSION.txt`, le compte rendu à garder.
+
+### Envoyer à un autre logiciel
+
+Prenez un relevé, ou le `.thconfig` d'un projet. Dans **Format**, choisissez **Survex**,
+**Compass** ou **Visual Topo**, puis **Exporter**. Les dessins restent chez vous. Si des noms de
+stations ont dû changer, un tableau donne la correspondance.
+
+### Un vieux tableau de mesures
+
+L'outil devine les colonnes d'après leurs titres. S'il n'y arrive pas, dites en haut de chaque
+colonne ce qu'elle contient : départ, arrivée, longueur, azimut, pente. Réglez aussi :
+
+- **Azimuts** et **Pentes** : degrés ou grades. Avec un clinomètre Vulcain, le zéro est au zénith ;
+- **Topofil** : la longueur de fil, en centimètres, pour une graduation du compteur ;
+- **Visés à l'envers** : si la mesure a été prise de l'arrivée vers le départ.
+
+### À savoir
+
+- Dans Visual Topo, « Deg » veut dire degrés-minutes. Si le fichier contient en fait des degrés
+  décimaux, l'outil le voit et vous le dit.
+- Le dessin en plan de TopoCalc'R est repris lui aussi. Installez pour cela le paquet **shapely** :
+  `Extensions → SpeleoTools → Vérifier les dépendances`.
+- Certains formats sont lus d'après leur seule documentation : le résumé l'indique. Vérifiez
+  alors la longueur et la profondeur.
+- Les croquis de TopoDroid ne sont pas convertis : exportez-les en `.th2` depuis TopoDroid.
+
+[Fiche complète](Conversion.md)
 
 ## Import Therion
 

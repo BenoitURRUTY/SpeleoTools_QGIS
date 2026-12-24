@@ -24,6 +24,8 @@ from .speleo_utils import *
 from .topo_ancienne_tab import TopoAncienneMixin, PointCollectorTool
 from .coupe_geol_tab import CoupeGeologiqueMixin
 from .therion_tab import TherionMixin
+from .conversion_tab import ConversionMixin
+from .reseau_tab import ReseauMixin
 from .speleo_provider import SpeleoToolsProvider
 from .interface import InterfaceMixin, meilleur_mnt, peut_etre_mnt
 
@@ -35,7 +37,8 @@ _GEOM_ECARTER = QgsFeatureRequest.GeometrySkipInvalid
 FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), 'speleo_dialog.ui'))
 
 class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
-                        InterfaceMixin, QtWidgets.QDialog, FORM_CLASS):
+                        ConversionMixin, ReseauMixin, InterfaceMixin,
+                        QtWidgets.QDialog, FORM_CLASS):
     def __init__(self, parent=None, iface=None):
         super(SpeleoToolsDialog, self).__init__(parent)
         self.iface = iface
@@ -86,6 +89,10 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
 
         # Onglet Therion, en tête : c'est par là que commence une cavité
         self._th_init()
+        # Page Convertir une topo
+        self._cv_init()
+        # Pages Réunir des topos et Mettre à jour un projet
+        self._rs_init()
 
         # Message d’état initial
         self.textLog.setPlainText("SpeleoTools prêt à l'emploi.\n")

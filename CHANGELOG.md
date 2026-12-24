@@ -1,5 +1,56 @@
 # Journal des versions
 
+## 1.11.1
+
+### Corrigé
+
+- **Lecture des projets Therion** : `units` et `calibrate` valent aussi pour les visées inverses,
+  et le zéro d'un étalonnage est lu dans l'unité des mesures. Un clinomètre Vulcain noté
+  `calibrate clino 90` ou `100` donnait des pentes fausses de 90°, donc de fausses contradictions
+  dans « Réunir » et « Mettre à jour ». Contrôlé sur 32 réglages compilés par Therion.
+- **Lecture Survex** : même correction pour le zéro d'un étalonnage.
+
+## 1.11
+
+### Nouveau
+
+- **Convertir une topo** écrit aussi pour Survex (`.svx`), Compass (`.dat`, `.mak`) et Visual
+  Topo (`.tro`), depuis tous les formats lus. Un projet Therion entier peut servir de source.
+- **Réunir des topos** (Avancé) : un seul projet Therion depuis plusieurs relevés. Les visées
+  communes sont reconnues d'après les mesures, même si les stations ont d'autres noms.
+  Contradictions, erreurs d'unité, raccords incompatibles, jonctions possibles et galeries levées
+  deux fois sont signalés. `PROVENANCE.csv` donne l'origine de chaque visée.
+- **Mettre à jour un projet** (Avancé) : ajoute à un projet Therion les seules visées nouvelles
+  d'un relevé plus récent, avec leur dessin. Un seul fichier du projet change, d'une ligne, après
+  une copie.
+- Déclinaison IGRF hors ligne, de 1900 à 2025, pour les séances qui n'en ont pas.
+
+### Corrigé
+
+- **Survex** : une déclinaison écrite en clair est rapportée au quadrillage, comme le fait
+  `cavern`. La cavité tournait de la convergence des méridiens (2° en Savoie).
+- **Dessin TopoCalc'R** : une erreur de géométrie ne fait plus passer toute la cavité à la
+  méthode simple.
+
+## 1.10
+
+### Nouveau
+
+- **Convertir une topo** (famille Base) : passe en Therion les fichiers de Visual Topo
+  (`.tro`, `.trox`), TopoCalc'R (`.cav`, `.csv`), TopoDroid (`.zip`), Compass (`.dat`, `.mak`,
+  `.clp`), Toporobot (`.Text`, `.Tab`), GHTopo (`.gtx`), PocketTopo (`.top`, `.txt`), Survex
+  (`.svx`), Walls (`.srv`, `.wpj`), cSurvey (`.csx`, `.csz`) et des tableurs (`.xlsx`, `.xls`,
+  `.ods`, `.csv`, `.txt`).
+- Un ou plusieurs fichiers à la fois ; un dossier par fichier, avec thconfig, copie de
+  l'original et compte rendu. Rien n'est écrasé.
+- Anciennes mesures : topofil étalonné, clinomètre Vulcain, grades, degrés-minutes, visées
+  inverses.
+- **TopoCalc'R** : toutes les versions rencontrées depuis 2011, avec dates, équipes et
+  déclinaison de chaque séance. Le dessin en plan est converti à partir de la version 500 :
+  galeries fermées entre leurs parois, une couleur de trait par étage, scraps superposés
+  rangés de haut en bas, flèches d'eau et d'air reprises d'un export SVG.
+- Dans un tableur, les colonnes sont devinées ou désignées dans un aperçu.
+
 ## 1.9.4
 
 ### Modifié

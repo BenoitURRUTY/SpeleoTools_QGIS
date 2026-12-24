@@ -975,7 +975,8 @@ class TherionMixin:
         else:
             self.labThFichier.setText(
                 "Commencez par <b>Nouveau projet</b> si vous avez un .th de "
-                "terrain, ou ouvrez un thconfig existant.")
+                "terrain, ou ouvrez un thconfig existant. Pour un fichier "
+                "d'un autre logiciel, passez par <b>Convertir une topo</b>.")
         self.tabThPages.setEnabled(ouvert)
         occupe = self._th_process is not None
         self.btnThEnregistrer.setEnabled(ouvert and self._th_modifie)

@@ -34,6 +34,8 @@ d'images ne sont pas proposés.
 | **Prise en main rapide** | [Prise_en_main.md](Prise_en_main.md) |
 | Projets Therion : créer, régler, compiler, charger | [Therion.md](Therion.md) |
 | — toutes les options du thconfig | [Options_thconfig.md](Options_thconfig.md) |
+| Convertir un relevé d'un autre logiciel, ou vers un autre logiciel | [Conversion.md](Conversion.md) |
+| Réunir plusieurs relevés, compléter un projet Therion | [Reseau.md](Reseau.md) |
 | Import des exports Therion | [Import_Therion.md](Import_Therion.md) |
 | Épaisseur de roche | [Epaisseur_roche.md](Epaisseur_roche.md) |
 | Visualisations MNT (prospection) | [Visualisations_MNT.md](Visualisations_MNT.md) |
@@ -62,6 +64,7 @@ optionnels et s'installent par `Extensions → SpeleoTools → Vérifier les dé
 | rvt-py | SVF, ouverture, SLRM, VAT | ombrage et pente restent calculés par GDAL |
 | scipy | lissage du VAT | VAT non lissé |
 | matplotlib | aperçu et figure de la coupe géologique | couches, SVG et GPKG produits quand même |
+| shapely 2 | galeries fermées dans le dessin converti de TopoCalc'R | méthode plus simple, à reprendre davantage |
 
 L'installation se fait dans l'interpréteur Python de QGIS
 (`python -m pip install <paquet>`), ce qui peut demander de redémarrer QGIS.
@@ -114,6 +117,9 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | `therion_core.py` | thconfig, projets, longueurs, journal de Therion (sans QGIS) |
 | `therion_options.py` | catalogue des options du thconfig, d'où vient la fiche |
 | `therion_tab.py` | onglet Therion |
+| `conversion/` | lecteurs de chaque format, modèle commun, écriture Therion et exports, comparaison de relevés (sans QGIS) |
+| `conversion_tab.py` | page Convertir une topo |
+| `reseau_tab.py` | pages Réunir des topos et Mettre à jour un projet |
 | `gabarits_therion/` | modèles de projet |
 | `coupe_speleo_core.py`, `coupe_speleo_qgis.py`, `coupe_speleo_style.py` | coupe de cavité : calcul, couches, habillage |
 | `karst_nuage.py`, `karst_nuage_qgis.py` | prospection sur nuage : calcul, puis lecture et couches |
