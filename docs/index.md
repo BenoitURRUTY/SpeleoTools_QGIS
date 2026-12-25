@@ -75,7 +75,8 @@ image raster ou WMS.
 3. Le plugin apparaît dans la barre d'outils et dans le menu `Extensions`, et ajoute un
    groupe **SpeleoTools** à la boîte à outils de traitement.
 
-QGIS 3.22 ou plus récent suffit. Therion n'est nécessaire que pour son onglet. rvt-py, scipy, matplotlib et shapely
+QGIS 3.22 ou plus récent suffit, QGIS 4 compris. En passant de QGIS 3 à QGIS 4, réinstallez le
+plugin : chaque version a son propre dossier d'extensions. Therion n'est nécessaire que pour son onglet. rvt-py, scipy, matplotlib et shapely
 ne servent qu'à certaines fonctions et restent optionnels — voir la
 [notice générale](Notice.md).
 

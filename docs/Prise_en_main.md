@@ -24,8 +24,8 @@ partie se lit seule : allez droit à celle qu'il vous faut.
 
 ## Installer et ouvrir
 
-Il faut QGIS 3.22 ou plus récent. Dans QGIS : `Extensions → Installer/Gérer les
-extensions → Installer depuis un ZIP`, choisissez `SpeleoTools_1.14.zip`, puis cliquez
+Il faut QGIS 3.22 ou plus récent, QGIS 4 compris. Dans QGIS : `Extensions → Installer/Gérer les
+extensions → Installer depuis un ZIP`, choisissez `SpeleoTools_1.14.2.zip`, puis cliquez
 sur l'icône SpeleoTools de la barre d'outils.
 
 Avant de commencer, réglez le **système de coordonnées du projet** (en bas à droite de

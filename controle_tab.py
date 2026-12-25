@@ -135,7 +135,7 @@ class ControleMixin:
         x = self.textCtExtrait = QtWidgets.QTextEdit()
         x.setReadOnly(True)
         x.setFixedHeight(118)
-        x.setLineWrapMode(QtWidgets.QTextEdit.NoWrap)
+        x.setLineWrapMode(QtWidgets.QTextEdit.LineWrapMode.NoWrap)
         x.setPlaceholderText("Cliquez sur un constat : la ligne en cause "
                              "s'affiche ici. Double-cliquez pour ouvrir le "
                              "fichier.")
@@ -387,7 +387,7 @@ class ControleMixin:
         i.setToolTip(0, texte)
         i.setToolTip(1, ou)
         if fichier:
-            i.setData(0, Qt.UserRole, (fichier, ligne))
+            i.setData(0, Qt.ItemDataRole.UserRole, (fichier, ligne))
         if couleur:
             i.setForeground(0, QtGui.QBrush(QtGui.QColor(couleur)))
         if gras:
@@ -451,15 +451,15 @@ class ControleMixin:
                                    ", non raccordée" if j["ouverte"] else "")),
                 j["fichier"], j["ligne"],
                 TEINTES[saisie.GRAVE] if j["part"] > jonctions.SEUIL else None)
-            i.setData(0, Qt.UserRole + 1, j["stations"])
+            i.setData(0, Qt.ItemDataRole.UserRole + 1, j["stations"])
             i.setToolTip(0, "%s = %s\nCliquez pour préparer la recherche de "
                          "faute, sous « Pour une synthèse »." % j["stations"])
         g.setExpanded(bool(pire))
 
     # ── la ligne en cause ───────────────────────────────────────────
     def _ct_extrait(self, item, _avant=None):
-        d = item.data(0, Qt.UserRole) if item is not None else None
-        stations = item.data(0, Qt.UserRole + 1) if item is not None else None
+        d = item.data(0, Qt.ItemDataRole.UserRole) if item is not None else None
+        stations = item.data(0, Qt.ItemDataRole.UserRole + 1) if item is not None else None
         if stations:
             self.editCtA.setText(stations[0])
             self.editCtB.setText(stations[1])
@@ -484,7 +484,7 @@ class ControleMixin:
             % "\n".join(html))
 
     def _ct_ouvrir(self, item, _colonne=0):
-        d = item.data(0, Qt.UserRole)
+        d = item.data(0, Qt.ItemDataRole.UserRole)
         if d:
             self._th_ouvrir_fichier(os.path.join(self._ct_racine, d[0]))
 

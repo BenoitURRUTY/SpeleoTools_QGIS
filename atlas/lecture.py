@@ -41,9 +41,43 @@ def systeme(config):
     return "EPSG:2154" if cs.lower() in ("long-lat", "lat-long") else cs
 
 
-def ecrire_thconfig(config, selection=True, coupe=False):
-    """Écrit le thconfig de l'export et rend son chemin. `coupe` : la coupe
-    développée seule, à part, pour qu'elle n'empêche jamais le plan."""
+_PROJECTION = re.compile(
+    r"^[ \t]*scrap[ \t][^\n]*?-proj(?:ection)?[ \t]+(\[[^\]\n]*\]|[^\s#]+)",
+    re.M)
+
+
+def projections(config):
+    """Les coupes dessinées dans les fichiers du projet, la plus fréquente
+    d'abord : [("[elevation 17]", 41), ("extended", 1)]."""
+    n = collections.Counter()
+    for f, existe in tc.explorer(config.chemin)["fichiers"]:
+        if existe and f.lower().endswith((".th2", ".th")):
+            texte = tc.lire_texte(f)[0].replace("\\\n", " ")
+            n.update(" ".join(p.split()) for p in _PROJECTION.findall(texte))
+    return [(p, k) for p, k in n.most_common()
+            if p.strip("[] ").split(":")[0].split(" ")[0]
+            not in ("plan", "none")]
+
+
+def nom_projection(p):
+    """« [elevation 17] » : « coupe projetée (17°) »."""
+    if p.strip("[ ").startswith("extended"):
+        return "coupe développée"
+    m = re.search(r"\s(-?[\d.]+)\s*(\w*)", p.strip("[]"))
+    return "coupe projetée" + (" (%s%s)" % (m[1].replace(".", ","), {
+        "": "°", "deg": "°", "degree": "°", "degrees": "°"}.get(
+            m[2], " " + m[2])) if m else "")
+
+
+def _dossier_coupe(projection):
+    """Un dossier par projection ; « coupe » pour la développée."""
+    q = re.sub(r"[^A-Za-z0-9]+", "_", projection).strip("_")
+    return "coupe" if q == "extended" else "coupe_" + q
+
+
+def ecrire_thconfig(config, selection=True, coupe=""):
+    """Écrit le thconfig de l'export et rend son chemin. `coupe` : cette
+    projection seule, à part, pour qu'elle n'empêche jamais le plan."""
     travail = os.path.join(config.dossier, TRAVAIL)
     os.makedirs(travail, exist_ok=True)
     lignes = ["encoding utf-8",
@@ -63,12 +97,13 @@ def ecrire_thconfig(config, selection=True, coupe=False):
                 m.texte for m in c.mots[1:]]))
     # sans les parois 3D, inutiles ici : sur 40 km de galeries, Therion y passe
     # une minute au lieu d'une seconde, et peut planter avant d'avoir fini
-    lignes += ["export map -projection extended -fmt esri -o coupe"] \
+    lignes += ["export map -projection %s -fmt esri -o %s" % (
+        coupe, _dossier_coupe(coupe))] \
         if coupe else ["export database -encoding utf-8 -o base.sql",
                "export map -projection plan -fmt esri -o plan",
                "export model -fmt esri -disable walls -o modele"]
-    chemin = os.path.join(travail, "coupe.thconfig" if coupe
-                          else "atlas.thconfig")
+    chemin = os.path.join(travail, _dossier_coupe(coupe) +
+                          ".thconfig" if coupe else "atlas.thconfig")
     with open(chemin, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lignes) + "\n")
     return chemin
@@ -122,22 +157,42 @@ def exporter(config, executable, dire=lambda _t: None, forcer=False,
     return travail
 
 
-def exporter_coupe(config, executable, dire=lambda _t: None, delai=1800):
-    """Exporte la coupe développée, après `exporter`. Rend True s'il y en a
-    une de dessinée."""
+def exporter_coupe(config, executable, dire=lambda _t: None, delai=1800,
+                   voulue=""):
+    """Exporte les coupes dessinées, après `exporter`, et rend la projection à
+    imprimer : `voulue` si elle existe, sinon celle qui a le plus de dessins.
+    « » s'il n'y en a aucune."""
     travail = os.path.join(config.dossier, TRAVAIL)
-    if not _a_jour(config, travail, "coupe.json"):
-        dire("Therion déroule la coupe…")
-        for selection in (True, False):
-            shutil.rmtree(os.path.join(travail, "coupe"), ignore_errors=True)
-            tc.compiler(ecrire_thconfig(config, selection, True), executable,
-                        delai)
-            if _a_un_plan(travail, "coupe"):
-                break
-        with open(os.path.join(travail, "coupe.json"), "w",
-                  encoding="utf-8") as f:
-            json.dump(dict(thconfig=config.texte), f)
-    return _a_un_plan(travail, "coupe")
+    toutes = [p for p, _n in projections(config)][:4]
+    if voulue in toutes:
+        toutes = [voulue]
+    nombres = {}
+    for p in toutes:
+        d = _dossier_coupe(p)
+        if not _a_jour(config, travail, d + ".json"):
+            dire("Therion calcule la %s…" % nom_projection(p))
+            for selection in (True, False):
+                shutil.rmtree(os.path.join(travail, d), ignore_errors=True)
+                tc.compiler(ecrire_thconfig(config, selection, p), executable,
+                            delai)
+                if _a_un_plan(travail, d):
+                    break
+            with open(os.path.join(travail, d + ".json"), "w",
+                      encoding="utf-8") as f:
+                json.dump(dict(thconfig=config.texte), f)
+        if _a_un_plan(travail, d):
+            nombres[p] = sum(1 for _ in shp.lire(os.path.join(
+                travail, d, "outline2d.shp")))
+    if not nombres:
+        return ""
+    choix = max(nombres, key=nombres.get)
+    autres = ["%s (%d)" % (nom_projection(p), n) for p, n in nombres.items()
+              if p != choix]
+    if autres:
+        dire("%s : %d dessins. Laissé de côté : %s." % (
+            nom_projection(choix).capitalize(), nombres[choix],
+            ", ".join(autres)))
+    return choix
 
 
 def _a_un_plan(travail, dossier="plan"):
@@ -169,10 +224,13 @@ def lire_base(chemin):
         def equipe(table):
             # deux visages d'une même personne, « Alice » et « Alice Martin »,
             # restent distincts : c'est au projet de les réunir
-            return [" ".join(x for x in q[:2] if x) for q in b.execute(
+            L = [" ".join(" ".join(x for x in q[:2] if x).split())
+                 for q in b.execute(
                 "select p.NAME, p.SURNAME, count(*) n from %s t join PERSON p "
                 "on p.ID = t.PERSON_ID group by p.ID order by n desc, p.ID"
                 % table)]
+            # le même, écrit une fois avec une espace de trop
+            return [x for x in dict.fromkeys(L) if x]
 
         def annees(champ):
             a = b.execute("select min(substr(%s, 1, 4)), max(substr(%s, 1, 4))"
@@ -283,7 +341,7 @@ class Carte:
         self.longueur = self.zmin = self.zmax = 0.0
         self.epsg = None
         self.seule = False                # une cavité, levée en morceaux
-        self.coupe = False                # abscisse déroulée, y = altitude
+        self.coupe = ""                   # « coupe développée » ; y = altitude
         self.avertissements = []
 
     # -- à quoi appartient un survey --
@@ -329,10 +387,11 @@ def lire(travail, config=None):
     return c
 
 
-def lire_coupe(travail, config, plan):
-    """La coupe développée, avec les chiffres et les noms du plan."""
+def lire_coupe(travail, config, plan, projection="extended"):
+    """Une coupe exportée, avec les chiffres et les noms du plan."""
     c = Carte()
-    stations = _dessins(c, os.path.join(travail, "coupe"), config)
+    stations = _dessins(c, os.path.join(travail, _dossier_coupe(projection)),
+                        config)
     # Therion décale parfois toutes les altitudes d'une constante : les
     # stations du dessin disent laquelle
     Z = {(a["_NAME"], a["_SURVEY"]): parts[0][0][2] for a, parts in shp.lire(
@@ -358,7 +417,7 @@ def lire_coupe(travail, config, plan):
     for k in ("groupes", "cavites", "racine", "titre", "auteurs", "longueur",
               "zmin", "zmax", "epsg", "seule"):
         setattr(c, k, getattr(plan, k))
-    c.coupe = True
+    c.coupe = nom_projection(projection)
     return c
 
 

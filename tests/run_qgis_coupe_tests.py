@@ -22,7 +22,8 @@ WORK = tempfile.mkdtemp(prefix="speleo_coupe_")
 shutil.copytree(PLUGIN, os.path.join(WORK, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
 sys.path.insert(0, WORK)
-sys.path.insert(0, "/usr/share/qgis/python/plugins")
+sys.path.insert(0, os.environ.get(
+    "QGIS_PLUGINS", "/usr/share/qgis/python/plugins"))
 
 from qgis.testing import start_app
 from qgis.testing.mocked import get_iface
@@ -36,7 +37,7 @@ from qgis.core import (
 )
 from qgis.PyQt import QtWidgets as _W
 for _m in ("information", "warning", "critical", "question"):
-    setattr(_W.QMessageBox, _m, staticmethod(lambda *a, **k: _W.QMessageBox.Ok))
+    setattr(_W.QMessageBox, _m, staticmethod(lambda *a, **k: _W.QMessageBox.StandardButton.Ok))
 
 QgsProject.instance().setCrs(QgsCoordinateReferenceSystem("EPSG:2154"))
 
@@ -125,7 +126,7 @@ dlg.populate_layers()
 
 def choisir(combo, layer):
     from qgis.PyQt.QtCore import Qt
-    idx = combo.findData(layer.id(), Qt.UserRole)
+    idx = combo.findData(layer.id(), Qt.ItemDataRole.UserRole)
     assert idx >= 0, (combo.objectName(), layer.name())
     combo.setCurrentIndex(idx)
 

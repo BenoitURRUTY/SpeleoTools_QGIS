@@ -151,6 +151,41 @@ def test_planches_couvrent_tout(scipy, monkeypatch):
     assert planches.reprendre(T, Q, tw, th, den)[1] == 0
 
 
+def test_ordre_le_long_du_reseau():
+    """Un réseau qui file vers l'est et ondule : on tourne la page, on suit."""
+    T = [[100.0 * i, 60 * np.sin(i)] for i in range(9)]
+    melange = [T[k] for k in rng.permutation(9)]
+    assert planches.ranger(melange, 90, 110) == T
+    N = [[60 * np.sin(i), -100.0 * i] for i in range(9)]
+    assert planches.ranger([N[k] for k in rng.permutation(9)], 90, 110) == N
+    # un massif : chaque planche touche presque toujours la précédente
+    G = [[80.0 * (k % 7), 100.0 * (k // 7)] for k in rng.permutation(49)]
+    R = np.array(planches.ranger(G, 90, 110))
+    pas = np.hypot(*(np.diff(R, axis=0) / (90, 110)).T)
+    assert sorted(map(tuple, R)) == sorted(map(tuple, G))
+    assert (pas < 1.5).mean() > .9
+    assert planches.ranger([[5, 0]], 90, 110) == [[5, 0]]
+
+
+def test_etaler():
+    """Deux planches presque pareilles se partagent la place."""
+    x = np.arange(0, 330, 1.5)
+    Q = np.vstack([np.column_stack([x, 10 * np.sin(x / 20) + d])
+                   for d in (0, 4)])
+    den, tw, th = 500, 93.0, 113.0
+    T = [[-6, -56], [2, -56], [75, -56], [155, -56], [240, -56]]
+    bord = planches.BORD * .5
+
+    def couvre(T):
+        return np.any([planches.dans(t, Q, tw, th, bord) for t in T],
+                      axis=0).all()
+    U = planches.etaler(T, Q, tw, th, den)
+    assert couvre(T) and couvre(U) and len(U) == 5
+    ecarts = np.diff(sorted(t[0] for t in U))
+    assert ecarts.min() > 40, ecarts
+    assert max(abs(t[1] + th / 2 - 2) for t in U) < 12     # resté centré
+
+
 def test_amas():
     a = rng.uniform(0, 30, (200, 2))
     g = planches.amas(np.vstack([a, a + (300, 0), a + (0, 500)]), 40)
@@ -172,6 +207,24 @@ def test_bandes(w, h, W, H, attendu):
     if n > 1:
         assert I[0][0] <= .01 and I[-1][1] >= (h, w)[1 - axe] - .01
         assert all(a[1] > b[0] for a, b in zip(I, I[1:]))
+
+
+def test_projections(tmp_path):
+    (tmp_path / "a.th2").write_text(
+        "scrap a -projection plan\nendscrap\n"
+        "scrap b -scale [0 0 1 0 0 0 1 0 m] -projection [elevation 17]\n"
+        "endscrap\nscrap c -proj [elevation  17]\nendscrap\n"
+        "scrap d -projection extended\nendscrap\n"
+        "scrap e -projection none\nendscrap\n", encoding="utf-8")
+    (tmp_path / "a.th").write_text("survey a\ninput a.th2\nendsurvey\n")
+    (tmp_path / "a.thconfig").write_text("source a.th\n")
+    c = lecture.tc.Thconfig.lire(str(tmp_path / "a.thconfig"))
+    assert lecture.projections(c) == [("[elevation 17]", 2), ("extended", 1)]
+    assert lecture.nom_projection("[elevation 17]") == "coupe projetée (17°)"
+    assert lecture.nom_projection("[elevation 120 grad]") == \
+        "coupe projetée (120 grad)"
+    assert lecture.nom_projection("elevation") == "coupe projetée"
+    assert lecture.nom_projection("extended") == "coupe développée"
 
 
 # ── liens ───────────────────────────────────────────────────────────────
@@ -202,7 +255,8 @@ def test_liens_et_signets(tmp_path):
     f = str(tmp_path / "a.pdf")
     avant = _pdf(f, 3)
     assert liens.ajouter(f, 297, [(1, 10, 20, 30, 25, 3), (1, 0, 0, 5, 5, 9)],
-                         [("Été", 1), ("Fin", 3)])
+                         [("Été", 1), ("Fin", 3)],
+                         [(1, "r", 1), (3, "D", 1), (4, "A", 1)])
     with open(f, "rb") as h:
         b = h.read()
     assert b.startswith(avant)                    # on ajoute, sans réécrire
@@ -217,6 +271,9 @@ def test_liens_et_signets(tmp_path):
         in page
     assert "Été".encode("utf-16-be").hex().upper().encode() in b
     assert b"/Count 2" in b and b"/Outlines" in b[ou[1]:]
+    # le lecteur affiche i, ii, 1 : les numéros imprimés
+    assert b"/PageLabels<</Nums[0<</S/r/St 1>>2<</S/D/St 1>>]>>>>" in \
+        b[ou[1]:]
 
 
 def test_pdf_inconnu_laisse_tel_quel(tmp_path):

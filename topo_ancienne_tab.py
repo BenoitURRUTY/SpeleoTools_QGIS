@@ -85,7 +85,7 @@ class PointCollectorTool(QgsMapToolEmitPoint):
         self.canvasClicked.connect(self._on_click)
 
     def _on_click(self, point, button):
-        if button == Qt.RightButton:
+        if button == Qt.MouseButton.RightButton:
             self._cleanup()
             self.canvas.unsetMapTool(self)
             return
@@ -272,7 +272,7 @@ class TopoAncienneMixin:
                 QtWidgets.QMessageBox.warning(self, "Topo ancienne", str(e))
                 return
             f.setModal(False)               # la carte reste utilisable à côté
-            f.setAttribute(Qt.WA_DeleteOnClose)
+            f.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             f.show()
         self.textLogTa.clear()
         self._rs_lancer(travail, fini, [self.btnTaSuperposer], self.textLogTa,
@@ -393,7 +393,7 @@ class TopoAncienneMixin:
 
     def _ta_set_combo_layer(self, combo, layer):
         self.populate_layers()
-        idx = combo.findData(layer.id(), Qt.UserRole)
+        idx = combo.findData(layer.id(), Qt.ItemDataRole.UserRole)
         if idx >= 0:
             combo.setCurrentIndex(idx)
 
@@ -534,12 +534,12 @@ class TopoAncienneMixin:
             origine, angle, miroir = src, 0.0, False
         try:
             fenetre = topo_image.TournerImage(origine, angle, miroir, self)
-            if not fenetre.exec_():
+            if not fenetre.exec():
                 return
             angle = fenetre.spinAngle.value()
             miroir = fenetre.caseMiroir.isChecked()
             sortie = topo_image.nom_libre(origine)
-            QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
+            QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             try:
                 topo_image.tourner_image(
                     origine, sortie, angle, miroir,
@@ -817,7 +817,7 @@ class TopoAncienneMixin:
             src, Reseau(self._ta_points_connus()), self._ta_out_dir(),
             self.iface, self, caler)
         f.setModal(False)
-        f.setAttribute(Qt.WA_DeleteOnClose)
+        f.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         f.show()
 
     def _ta_calibrate_plan(self):

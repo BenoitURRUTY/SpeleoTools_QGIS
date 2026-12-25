@@ -180,62 +180,33 @@ def compute_thickness(dem_layer, cave_layer, out_path=None, layer_name="Thicknes
 
     mem_layer.updateExtents()
 
-    # Sauvegarde si demandé
+    # Sauvegarde si demandé. Un échec se dit : l'appelant annonce le fichier.
     if out_path:
-        try:
-            options = QgsVectorFileWriter.SaveVectorOptions()
-            options.driverName = "GPKG"
-            options.layerName = layer_name
-            options.fileEncoding = "UTF-8"
-            options.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
-            options.sourceCrs = mem_layer.crs()
-
-            error = QgsVectorFileWriter.writeAsVectorFormatV3(
-                mem_layer,
-                out_path,
-                QgsProject.instance().transformContext(),
-                options
-            )
-
-            if error[0] == QgsVectorFileWriter.NoError:
-                QgsMessageLog.logMessage(
-                    f"Couche sauvegardée avec succès : {out_path}",
-                    "SpeleoTools",
-                    Qgis.Info
-                )
-
-                saved_layer = QgsVectorLayer(
-                    out_path,
-                    f"{layer_name}_saved",
-                    "ogr"
-                )
-
-                if saved_layer.isValid():
-                    QgsProject.instance().addMapLayer(saved_layer)
-                    QgsMessageLog.logMessage(
-                        "Couche sauvegardée chargée dans le projet QGIS.",
-                        "SpeleoTools",
-                        Qgis.Info
-                    )
-                else:
-                    QgsMessageLog.logMessage(
-                        f"Erreur : Impossible de charger la couche sauvegardée depuis {out_path}.",
-                        "SpeleoTools",
-                        Qgis.Critical
-                    )
-            else:
-                QgsMessageLog.logMessage(
-                    f"Erreur lors de la sauvegarde : {error[1]}",
-                    "SpeleoTools",
-                    Qgis.Critical
-                )
-
-        except Exception as e:
-            QgsMessageLog.logMessage(
-                f"Exception lors de la sauvegarde : {str(e)}",
-                "SpeleoTools",
-                Qgis.Critical
-            )
+        options = QgsVectorFileWriter.SaveVectorOptions()
+        options.driverName = "GPKG"
+        options.layerName = layer_name
+        options.fileEncoding = "UTF-8"
+        # « remplacer la couche » exige que le fichier existe déjà
+        options.actionOnExistingFile = (
+            QgsVectorFileWriter.CreateOrOverwriteLayer
+            if os.path.isfile(out_path)
+            else QgsVectorFileWriter.CreateOrOverwriteFile)
+        options.sourceCrs = mem_layer.crs()
+        error = QgsVectorFileWriter.writeAsVectorFormatV3(
+            mem_layer, out_path, QgsProject.instance().transformContext(),
+            options)
+        if error[0] != QgsVectorFileWriter.NoError:
+            raise RuntimeError("Impossible d'écrire %s : %s"
+                               % (out_path, error[1]))
+        saved_layer = QgsVectorLayer(
+            "%s|layername=%s" % (out_path, layer_name),
+            f"{layer_name}_saved", "ogr")
+        if not saved_layer.isValid():
+            raise RuntimeError("%s est écrit, mais QGIS ne le relit pas."
+                               % out_path)
+        QgsProject.instance().addMapLayer(saved_layer)
+        QgsMessageLog.logMessage(
+            f"Couche sauvegardée : {out_path}", "SpeleoTools", Qgis.Info)
     else:
         QgsProject.instance().addMapLayer(mem_layer)
         QgsMessageLog.logMessage(

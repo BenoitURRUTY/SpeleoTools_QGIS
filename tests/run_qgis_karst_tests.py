@@ -24,7 +24,8 @@ WORK = tempfile.mkdtemp(prefix="speleo_karst_")
 shutil.copytree(PLUGIN, os.path.join(WORK, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
 sys.path.insert(0, WORK)
-sys.path.insert(0, "/usr/share/qgis/python/plugins")
+sys.path.insert(0, os.environ.get(
+    "QGIS_PLUGINS", "/usr/share/qgis/python/plugins"))
 
 from qgis.testing import start_app
 app = start_app()

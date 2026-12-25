@@ -1,9 +1,10 @@
 [general]
 name=SpeleoTools
 qgisMinimumVersion=3.22
-qgisMaximumVersion=3.99
+qgisMaximumVersion=4.99
+supportsQt6=True
 description=Outils spéléo et karst pour QGIS : conversion des topos entre logiciels, réunion de relevés, contrôle des erreurs, plan, coupe et atlas en PDF, projets Therion (création depuis un .th, thconfig, compilation), import Therion, épaisseur roche, prospection sur MNT et sur nuage de points, coupes de cavité avec profil de terrain, réorientation des plans et des coupes, topographies anciennes, coupes géologiques.
-version=1.14
+version=1.14.2
 author=Benoit Urruty
 email=b.urruty77@gmail.com
 about=Plugin QGIS pour la spéléologie.
@@ -18,6 +19,11 @@ experimental=False
 deprecated=False
 hasProcessingProvider=yes
 changelog=
+    1.14.2 - Fonctionne dans QGIS 4 (Qt 6) comme dans QGIS 3. Épaisseur de roche :
+          l'enregistrement dans un nouveau GeoPackage échouait sans le dire
+    1.14.1 - Atlas PDF : coupes projetées (elevation) prises en compte, planches
+          numérotées à partir de 1 et rangées le long du réseau, tableau
+          d'assemblage plus lisible, dégradé d'altitude dans la coupe
     1.14 - Plus simple : Topo ancienne demande d'abord ce que l'on a et ne montre
           que l'utile ; Réunir et Mettre à jour en une page ; Contrôler allégé.
           Superposer un ancien plan scanné et la topo, avec l'écart en mètres ;

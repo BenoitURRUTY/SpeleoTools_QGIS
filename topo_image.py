@@ -216,12 +216,12 @@ class _Vue(QtWidgets.QWidget):
 
     def paintEvent(self, _event):
         p = QtGui.QPainter(self)
-        p.setRenderHints(QtGui.QPainter.Antialiasing
-                         | QtGui.QPainter.SmoothPixmapTransform)
+        p.setRenderHints(QtGui.QPainter.RenderHint.Antialiasing
+                         | QtGui.QPainter.RenderHint.SmoothPixmapTransform)
         p.fillRect(self.rect(), QtGui.QColor("#5b666d"))
         t = self.transformation()
         cadre = t.mapRect(QtCore.QRectF(self.image.rect()))
-        p.fillRect(cadre, Qt.white)
+        p.fillRect(cadre, Qt.GlobalColor.white)
         p.setTransform(t)
         p.drawImage(0, 0, self.image)
         p.resetTransform()
@@ -243,13 +243,13 @@ class _Vue(QtWidgets.QWidget):
 
     def tracer(self, actif):
         self.points = [] if actif else None
-        self.setCursor(Qt.CrossCursor if actif else Qt.ArrowCursor)
+        self.setCursor(Qt.CursorShape.CrossCursor if actif else Qt.CursorShape.ArrowCursor)
         self.update()
 
     def mousePressEvent(self, event):
         if self.points is None:
             return
-        if event.button() != Qt.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
             self.points = []
             self.update()
             return
@@ -321,10 +321,10 @@ class TournerImage(QtWidgets.QDialog):
             "écrite à côté.")
         aide.setWordWrap(True)
         v.addWidget(aide)
-        bas = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Cancel)
+        bas = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         self.btnOk = bas.addButton("Enregistrer et charger",
-                                   QtWidgets.QDialogButtonBox.AcceptRole)
-        bas.button(QtWidgets.QDialogButtonBox.Cancel).setText("Annuler")
+                                   QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        bas.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("Annuler")
         bas.accepted.connect(self.accept)
         bas.rejected.connect(self.reject)
         v.addWidget(bas)

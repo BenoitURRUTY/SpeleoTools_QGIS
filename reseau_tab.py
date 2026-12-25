@@ -17,6 +17,7 @@ from .conversion import reseau
 from .conversion.modele import Releve
 from .conversion_tab import version_plugin
 from .interface import reglage, retenir
+from .speleo_compat import alignement
 
 
 class _Tache(QtCore.QThread):
@@ -91,7 +92,7 @@ def _ligne(*quoi):
 def _texte():
     q = QtWidgets.QLabel()
     q.setWordWrap(True)
-    q.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    q.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     return q
 
 
@@ -196,11 +197,11 @@ class ReseauMixin:
         t = self.tableRu = QtWidgets.QTableWidget(0, 6)
         t.setHorizontalHeaderLabels(["Fichier", "Logiciel", "Visées",
                                      "Gardées", "Communes", "Contredites"])
-        t.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
-        t.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        t.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
+        t.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         t.setMinimumHeight(128)
         t.horizontalHeader().setSectionResizeMode(
-            0, QtWidgets.QHeaderView.Stretch)
+            0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         for j, w in ((1, 96), (2, 58), (3, 64), (4, 76), (5, 82)):
             t.setColumnWidth(j, w)
         t.verticalHeader().setDefaultSectionSize(24)
@@ -304,7 +305,9 @@ class ReseauMixin:
                 q = QtWidgets.QTableWidgetItem(x)
                 q.setToolTip(f)
                 if j > 1:
-                    q.setTextAlignment(int(Qt.AlignRight | Qt.AlignVCenter))
+                    q.setTextAlignment(alignement(
+                        Qt.AlignmentFlag.AlignRight
+                        | Qt.AlignmentFlag.AlignVCenter))
                 t.setItem(i, j, q)
         n = len(self._ru_fichiers)
         for b in (self.btnRuRetirer, self.btnRuMonter, self.btnRuDescendre):

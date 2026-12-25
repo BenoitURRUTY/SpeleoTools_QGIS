@@ -115,7 +115,7 @@ class ConversionMixin:
         d.addLayout(h)
         self.labCvApercu = QtWidgets.QLabel()
         self.labCvApercu.setWordWrap(True)
-        self.labCvApercu.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.labCvApercu.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         d.addWidget(self.labCvApercu)
         self.comboCvDeg = QtWidgets.QComboBox()
         for t, k in (("choisir d'après le fichier", "auto"),
@@ -226,7 +226,7 @@ class ConversionMixin:
         f = QtWidgets.QGridLayout()
         self.comboCvFeuille = QtWidgets.QComboBox()
         self.comboCvFeuille.setSizeAdjustPolicy(
-            QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.comboCvFeuille.setMinimumContentsLength(12)
         self.comboCvFeuille.currentIndexChanged.connect(self._cv_feuille)
         self.spinCvPremiere = QtWidgets.QSpinBox()
@@ -244,7 +244,7 @@ class ConversionMixin:
             for a, b in UNITES[k]:
                 c.addItem(a, b)
             c.setSizeAdjustPolicy(
-                QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             c.setMinimumContentsLength(12)
             c.currentIndexChanged.connect(self._cv_lire)
             f.addWidget(QtWidgets.QLabel(t), 1 + i // 2, 2 * (i % 2))
@@ -272,7 +272,7 @@ class ConversionMixin:
         h.addStretch(1)
         v.addLayout(h)
         t = self.tableCv = QtWidgets.QTableWidget()
-        t.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        t.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         t.setMinimumHeight(210)
         t.setToolTip("Dites en haut de chaque colonne ce qu'elle contient.")
         v.addWidget(t)
@@ -435,7 +435,7 @@ class ConversionMixin:
         """Relit le fichier avec les réglages de la page et le résume."""
         if self._cv_bloque or len(self._cv_fichiers) != 1:
             return
-        QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
+        QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             r = cv.ouvrir(self._cv_fichiers[0], **self._cv_options())
             b = cv.bilan(r)

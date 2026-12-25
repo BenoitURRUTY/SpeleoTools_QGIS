@@ -12,7 +12,7 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 W = tempfile.mkdtemp(prefix="speleo_conv_")
 shutil.copytree(os.path.dirname(ICI), os.path.join(W, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
-sys.path[:0] = [W, "/usr/share/qgis/python/plugins", ICI]
+sys.path[:0] = [W, os.environ.get("QGIS_PLUGINS", "/usr/share/qgis/python/plugins"), ICI]
 from qgis.testing import start_app                            # noqa: E402
 app = start_app()
 from osgeo import gdal                                        # noqa: E402

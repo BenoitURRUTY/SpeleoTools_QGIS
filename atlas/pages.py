@@ -25,11 +25,14 @@ DETAIL = 1500
 MOIS = ("janvier février mars avril mai juin juillet août septembre octobre "
         "novembre décembre").split()
 
+#: Façon de ranger les planches ; un atlas rangé autrement est refait.
+ORDRE = 2
+
 #: Tout ce qui se choisit. Gardé dans un fichier à côté des PDF.
 DEFAUTS = dict(
     titre="", lieu="", auteurs="", credit="", note="", police="",
-    couleurs="reseau", ecarts="", coupe=False, coupe_format="auto",
-    coupe_echelle=0,
+    couleurs="reseau", ecarts="", coupe=False, coupe_projection="",
+    coupe_format="auto", coupe_echelle=0,
     plan=True, plan_format="auto", plan_echelle=0,
     atlas=True, atlas_format="A4", atlas_echelle=0, garder=True, planches=None)
 
@@ -281,8 +284,7 @@ class Ouvrage:
             nord(F, x2 + 4 * s, yb + 8 * s, .9 * s)
         m = longueur_barre(den, min(w2 * .5, 90 * s))
         barre(F, x2 + 13 * s, yb + 1 * s, den, m, corps * .85)
-        t = "1/%d · %s" % (den, "coupe développée" if self.c.coupe
-                           else self.projection())
+        t = "1/%d · %s" % (den, self.c.coupe or self.projection())
         if self._maille_plan:
             t += (" · altitudes tous les %d m" if self.c.coupe
                   else " · quadrillage de %d m") % self._maille_plan
@@ -384,7 +386,7 @@ class Ouvrage:
     def plan(self, chemin):
         """Écrit le plan d'ensemble, ou la coupe si la carte en est une. Rend
         un résumé."""
-        self.dire("Coupe développée…" if self.c.coupe else "Plan d'ensemble…")
+        self.dire((self.c.coupe.capitalize() or "Plan d'ensemble") + "…")
         resume = {}
 
         def faire(essai):
@@ -418,7 +420,7 @@ class Ouvrage:
         F.ecrire(r["titre"], M, yt, corps, gras=True)
         F.ecrire("  ·  ".join(x for x in (
             r["lieu"].strip(), "%s au 1/%d" % (
-                "coupe développée" if self.c.coupe else "plan", den)) if x),
+                self.c.coupe or "plan", den)) if x),
             M, ys,
             m["titre"] * .36, GRIS)
         F.ecrire(n1, pw - M, yt, m["titre"] * .5, gras=True, cale="d")
@@ -426,7 +428,7 @@ class Ouvrage:
         F.trait(.5 if pw > 500 else .3)
         F.ligne([(M, m["haut"] - 3), (pw - M, m["haut"] - 3)])
         self._maille_plan = int(max(5, longueur_barre(
-            den, 45 if self.c.coupe else 80)))
+            den, max(30, m["H"] / 14) if self.c.coupe else 80)))
         detail = den <= DETAIL
         V = [Vue(x, y, den, a, b, w, h) for x, y, a, b, w, h in
              planches.cadres(m["emprise"], den, m["n"], m["sens"], M,
@@ -437,10 +439,14 @@ class Ouvrage:
             self.avancer(i, len(V))
             if self.relief is not None:
                 self.relief.dessiner(F, v)
-            (niveaux if self.c.coupe else quadrillage)(F, v,
-                                                       self._maille_plan)
+            if self.c.coupe:
+                niveaux(F, v, self._maille_plan, max(7, m["corps"] * .85))
+            else:
+                quadrillage(F, v, self._maille_plan)
             self.rendu.dessiner(F, v, detail)
             obstacles = []
+            if len(V) > 1:                        # le cartouche « Partie … »
+                obstacles.append((v.ox, v.oy, v.ox + 34, v.oy + 8))
             for q in self.entrees_visibles(v):
                 x, y = v.P(q["xy"])
                 obstacles.append((x - 1.2, y - 1.2, x + 1.2, y + 1.2))
@@ -448,7 +454,8 @@ class Ouvrage:
                     self.rendu.symbole(F, x, y, "entrance", q["cap"])
             noms = self.noms if detail else [
                 e for e in self.noms if et.important(e)]
-            f = {"A0": 1.32, "A1": 1.15}.get(m["nom"], 1.0)
+            f = ({"A0": 1.9, "A1": 1.5, "A2": 1.2} if self.c.coupe else
+                 {"A0": 1.32, "A1": 1.15}).get(m["nom"], 1.0)
             posees, perdues = et.placer(
                 F, v, noms, et.Couverture(self.rendu, v), f, 21, obstacles,
                 .062, 2.2)
@@ -506,7 +513,8 @@ class Ouvrage:
             F.trait(.3, ROUGE, (4, 2))
             F.ligne(Q)
             F.ecrire("suite" if apres else "début de cette partie", *ou, 8,
-                     ROUGE, italique=True, cale="d", halo=.6,
+                     ROUGE, italique=True, cale="d" if sens == "ns" else "g",
+                     halo=.6,
                      angle=0 if sens == "ns" else math.pi / 2)
 
     # ══════════════════════════════════════════════════════════════
@@ -551,6 +559,11 @@ class Ouvrage:
         Q, rangs = Q[m], rangs[m]
         self.ajoutees = 0
         ancien = r["planches"] or {}
+        if ancien.get("ordre") != ORDRE:      # rangées comme avant la 1.14.1
+            if ancien and r["garder"]:
+                self.dire("Planches rangées et numérotées à neuf, le long du "
+                          "réseau.")
+            ancien = {}
         if not len(Q):
             self.T = []
         elif (r["garder"] and ancien.get("echelle") == den
@@ -563,8 +576,9 @@ class Ouvrage:
                 if self.ajoutees else ""))
         else:
             self.dire("Découpage en planches…")
-            self.T = planches.ranger(planches.choisir(
-                Q, self.tw, self.th, den, 60, self.dire), self.th)
+            self.T = planches.ranger(planches.etaler(planches.choisir(
+                Q, self.tw, self.th, den, 60, self.dire), Q, self.tw, self.th,
+                den), self.tw, self.th)
         self.pause()
         bord = planches.BORD * mm
         D = [planches.dans(t, Q, self.tw, self.th, bord) for t in self.T]
@@ -574,16 +588,27 @@ class Ouvrage:
             total = sum(n.values())
             self.contenu.append([cles[k] for k, q in n.most_common(4)
                                  if q > .02 * total])
-        # points communs à deux planches : là où l'une renvoie à l'autre
+        # une planche renvoie à celle qui montre la suite, au bord par où la
+        # galerie sort
         E = [planches.dans(t, Q, self.tw, self.th, 0) for t in self.T]
         self.voisins = collections.defaultdict(list)
-        for i in range(len(self.T)):
+        for i, t in enumerate(self.T):
+            dehors = np.column_stack([
+                t[0] - Q[:, 0], Q[:, 0] - t[0] - self.tw,
+                t[1] - Q[:, 1], Q[:, 1] - t[1] - self.th])
+            loin = dehors.max(axis=1)
+            sortie = (loin > 0) & (loin < 9 * mm)
+            cote = dehors.argmax(axis=1)
             for j in range(len(self.T)):
-                m = E[i] & E[j]
-                if i != j and m.any():
-                    self.voisins[i].append((j, Q[m].mean(0)))
+                m = sortie & E[j]
+                if i == j or not (m.any() and (E[i] & E[j]).any()):
+                    continue
+                n = np.bincount(cote[m], minlength=4)
+                k = int(n.argmax())
+                self.voisins[i].append(
+                    (j, np.median(Q[m & (cote == k)], axis=0), "oesn"[k]))
         self.reglages_planches = dict(
-            echelle=den, format=r["atlas_format"],
+            echelle=den, format=r["atlas_format"], ordre=ORDRE,
             coins=[[round(float(x), 2) for x in t] for t in self.T])
 
     def _composer(self, F):
@@ -597,27 +622,47 @@ class Ouvrage:
         pages += [("Légende et auteurs" if not i else None, f)
                   for i, f in enumerate(infos)]
         lieux = {self._lieu(e) for e in self.noms if self._a_l_index(e)}
-        self.par_colonne = int((self.PH - 27 - 18) / 3.35)
-        self.colonnes = 4 if self.PW < 250 else 6
+        # peu de noms : plus gros
+        self.pas_index, self.colonnes = 4.8, 3 if self.PW < 250 else 5
+        if len(lieux) > self.colonnes * int((self.PH - 45) / self.pas_index):
+            self.pas_index, self.colonnes = 3.35, 4 if self.PW < 250 else 6
+        self.par_colonne = int((self.PH - 27 - 18) / self.pas_index)
         k = math.ceil(len(lieux) / (self.par_colonne * self.colonnes)) \
             if plusieurs and len(lieux) > 5 else 0
         pages += [("Index des lieux" if not i else None,
                    lambda F, i=i: self._index(F, i)) for i in range(k)]
+        self.p0 = len(pages) + 1
+        for i in range(n):
+            noms = self._noms_planche(i)
+            pages.append(("%d. %s" % (i + 1, " · ".join(noms[:3])),
+                          lambda F, i=i: self._planche(F, i)))
         self.p_petites = len(pages) + 1
         k = math.ceil(len(self.petites) / 4)
         pages += [("Petites cavités isolées" if not i else None,
                    lambda F, i=i: self._page_petites(F, i)) for i in range(k)]
-        self.p0 = len(pages) + 1
-        for i in range(n):
-            noms = self._noms_planche(i)
-            pages.append(("%d. %s" % (self.p0 + i, " · ".join(noms[:3])),
-                          lambda F, i=i: self._planche(F, i)))
         self._remplir_index()
         return pages
 
     def _a_l_index(self, e):
         return e["genre"] in ("cavite", "nom", "galerie", "puits_nomme") \
             and et.important(e)
+
+    def numero(self, page):
+        """Ce qu'on imprime : i, ii… au début, 1, 2… pour les planches, A, B…
+        pour les pages de petites cavités."""
+        if page >= self.p_petites:
+            n = page - self.p_petites
+            return chr(65 + n % 26) * (n // 26 + 1)
+        if page >= self.p0:
+            return str(page - self.p0 + 1)
+        return ("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix",
+                "x")[min(page, 10) - 1]
+
+    def _numeros(self, pages_):
+        """[5, 6, 7, 12] : « 1–3, 8 » ; les lettres restent à part."""
+        chiffres = [p - self.p0 + 1 for p in pages_ if p < self.p_petites]
+        return ", ".join([q for q in (_pages(chiffres),) if q] + [
+            self.numero(p) for p in pages_ if p >= self.p_petites])
 
     @staticmethod
     def _lieu(e):
@@ -679,7 +724,9 @@ class Ouvrage:
                 F.fin()
             self.n_pages = len(pages)
             if not liens.ajouter(essai, self.PH, self.liens, [
-                    (t, i + 1) for i, (t, _f) in enumerate(pages) if t]):
+                    (t, i + 1) for i, (t, _f) in enumerate(pages) if t],
+                    [(1, "r", 1)] + ([(self.p0, "D", 1)] if self.T else [])
+                    + [(self.p_petites, "A", 1)]):
                 self.dire("Les liens cliquables n'ont pas pu être ajoutés.")
         self.ecrire_pdf(chemin, faire)
         return dict(pages=self.n_pages, planches=len(self.T),
@@ -702,7 +749,7 @@ class Ouvrage:
     def _tete(self, F, titre, numero=False):
         F.ecrire(titre, 12, 20, 20, gras=True)
         if numero:
-            F.ecrire(str(self.page), self.PW - 12, 18, 22, ROUGE, gras=True,
+            F.ecrire(self.numero(self.page), self.PW - 12, 18, 22, ROUGE, gras=True,
                      cale="d")
 
     def _couverture(self, F):
@@ -738,13 +785,35 @@ class Ouvrage:
     def _assemblage(self, F):
         """Où est chaque planche ; à gauche, les pages de chaque cavité."""
         self._tete(F, "Tableau d’assemblage")
-        F.ecrire("Les numéros sont ceux des pages.", 12, 27, 9, GRIS)
-        c, H = self.c, self.PH - 50
+        F.ecrire("Les numéros sont ceux des planches%s." % (
+            ", les lettres ceux des petites cavités" if self.petites else ""), 12, 27, 9, GRIS)
+        c, haut = self.c, 34
+        L = [k for k in sorted(c.cavites, key=lambda k: c.cavites[k]["titre"])
+             if self.pages_cavite.get(k)]
         gauche = 52 if len(c.cavites) > 1 else 0
+        if gauche and not c.groupes and len(L) <= 24:
+            # une courte liste tient au-dessus : la carte prend la largeur
+            gauche, w = 0, (self.PW - 24) / 3.0
+            n = math.ceil(len(L) / 3)
+            for i, k in enumerate(L):
+                x, y, p = 12 + i // n * w, 36 + i % n * 4.2, \
+                    self.pages_cavite[k]
+                t = c.cavites[k]["titre"]
+                q = self._numeros(sorted(p))
+                while F.largeur(t + q, 8.5) > w - 9 and len(t) > 4:
+                    t = t[:-2].rstrip("… ") + "…"
+                F.ecrire(t, x, y, 8.5)
+                F.ecrire(q, x + w - 6, y, 8.5, ROUGE, gras=True, cale="d")
+                self.liens.append((self.page, x, y - 3, x + w - 5, y + 1,
+                                   min(p)))
+            haut = 36 + n * 4.2 + 1
+        H = self.PH - 16 - haut
         if gauche:
             self._pages_des_cavites(F, 12, 38, gauche, H - 6)
         ox = 12 + (gauche + 6 if gauche else 0)
         W = self.PW - 12 - ox
+        if self._par_secteurs(F, ox, haut, W, H):
+            return
         x0, y0, x1, y1 = c.emprise()
         if self.T:
             T = np.array(self.T)
@@ -754,25 +823,86 @@ class Ouvrage:
         m = .008 * max(x1 - x0, y1 - y0)
         E = (x0 - m, y0 - m, x1 + m, y1 + m)
         den, n, sens = planches.bandes(E[2] - E[0], E[3] - E[1], W, H, 4)
-        for q in planches.cadres(E, den, n, sens, ox, 34, W, H, 4):
+        for q in planches.cadres(E, den, n, sens, ox, haut, W, H, 4):
             self._carte_index(F, Vue(q[0], q[1], den, *q[2:]))
 
-    def _carte_index(self, F, v):
+    def _secteurs(self):
+        """Les planches qui se touchent, ensemble : [[rang]]."""
+        reste, R = list(range(len(self.T))), []
+        while reste:
+            pile, L = [reste.pop(0)], []
+            while pile:
+                k = pile.pop()
+                L.append(k)
+                pres = [j for j in reste if
+                        abs(self.T[j][0] - self.T[k][0]) < 1.5 * self.tw and
+                        abs(self.T[j][1] - self.T[k][1]) < 1.5 * self.th]
+                pile += pres
+                reste = [j for j in reste if j not in pres]
+            R.append(sorted(L))
+        return sorted(R)
+
+    def _par_secteurs(self, F, ox, oy, W, H):
+        """Des cavités éloignées : une carte par secteur, et l'ensemble. Rend
+        False quand une seule carte suffit."""
+        S = self._secteurs()
+        x0, y0, x1, y1 = self.c.emprise()
+        k = max((x1 - x0) / W, (y1 - y0) / H)
+        if not 1 < len(S) <= 11 or self.tw / k > 13:
+            return False
+
+        def emprise(L):
+            T = np.array([self.T[i] for i in L])
+            return (*T.min(0), *(T.max(0) + (self.tw, self.th)))
+        E = [emprise(L) for L in S]
+        n, m = len(S) + 1, .3 * self.tw
+        # le quadrillage de cases qui montre le mieux le plus grand secteur
+        X, Y = (max(e[q + 2] - e[q] for e in E) for q in (0, 1))
+        cols = min(range(1, n + 1), key=lambda a: max(
+            X / (W / a), Y / (H / math.ceil(n / a))))
+        lignes = math.ceil(n / cols)
+        w, h = W / cols - 3, H / lignes - 7
+
+        def case(i, e, titre, planches_):
+            x, y = ox + i % cols * (w + 3), oy + i // cols * (h + 7) + 4
+            den = 1000 * max((e[2] - e[0]) / w, (e[3] - e[1]) / h, .02)
+            F.ecrire(titre, x, y - 1, 8.5, gras=True)
+            v = Vue((e[0] + e[2]) / 2 - w * den / 2000,
+                    (e[1] + e[3]) / 2 - h * den / 2000, den, x, y, w, h)
+            self._carte_index(F, v, planches_)
+            return v
+        e = (x0 - m, y0 - m, x1 + m, y1 + m)
+        v = case(0, e, "Ensemble", False)
+        for i, (L, e) in enumerate(zip(S, E)):
+            t = "Planche %d" % (L[0] + 1) if len(L) == 1 else \
+                "Planches " + _pages([q + 1 for q in L])
+            case(i + 1, (e[0] - m / 6, e[1] - m / 6, e[2] + m / 6,
+                         e[3] + m / 6), t, True)
+            x, y = v.P(((e[0] + e[2]) / 2, (e[1] + e[3]) / 2))
+            t = _pages([q + 1 for q in L])
+            demi = F.largeur(t, 7.6, gras=True) / 2 + .5
+            x = min(max(x, v.ox + demi), v.ox + v.w - demi)
+            F.ecrire(t, x, min(y + 5, v.oy + v.h - 1), 7.6, ROUGE, gras=True,
+                     cale="c", halo=.55)
+        return True
+
+    def _carte_index(self, F, v, planches_=True):
         F.p.save()
         F.restreindre(v.ox, v.oy, v.w, v.h)
         F.fond((.975, .975, .97))
         F.cadre(v.ox, v.oy, v.w, v.h)
         self._silhouette(F, v, .55, .1)
         corps = 7.6 if len(self.T) < 120 else 6
-        for i, t in enumerate(self.T):
+        for i, t in enumerate(self.T if planches_ else ()):
             a = v.P((t[0], t[1] + self.th))
             b = v.P((t[0] + self.tw, t[1]))
             F.trait(.15, ROUGE, alpha=.55)
             F.cadre(*a, *(b - a))
-        for i, t in enumerate(self.T):
-            x, y = v.P((t[0] + self.tw / 2, t[1] + self.th / 2))
+        for i, t in enumerate(self.T if planches_ else ()):
+            # dans le coin, pour ne rien cacher du dessin
+            x, y = v.P((t[0], t[1] + self.th)) + np.array((2.6, 2.6))
             if v.ox < x < v.ox + v.w and v.oy < y < v.oy + v.h:
-                F.ecrire(str(self.p0 + i), x, y + .9, corps, ROUGE, gras=True,
+                F.ecrire(str(i + 1), x, y + .9, corps, ROUGE, gras=True,
                          cale="c", halo=.55)
                 self.liens.append((self.page, x - 2.2, y - 1.8, x + 2.2,
                                    y + 1.8, self.p0 + i))
@@ -782,7 +912,7 @@ class Ouvrage:
                 p = self.p_petites + i // 4
                 F.fond(ROUGE)
                 F.cercle(x, y, .7)
-                F.ecrire(str(p), x + 1.4, y + .9, corps, ROUGE, gras=True,
+                F.ecrire(self.numero(p), x + 1.4, y + .9, corps, ROUGE, gras=True,
                          halo=.55)
                 self.liens.append((self.page, x - 1, y - 1.8, x + 5, y + 1.8,
                                    p))
@@ -816,12 +946,15 @@ class Ouvrage:
             R = []
             for nom, teinte, L in blocs:
                 if nom:
-                    R.append((nom, corps * 1.07, True, teinte, None))
+                    for i, l in enumerate(F.couper(nom, w - 5, corps * 1.07,
+                                                   True)):
+                        R.append((l, corps * 1.07, True,
+                                  None if i else teinte, None))
                 for k in sorted(L, key=lambda k: c.cavites[k]["titre"]):
                     p = sorted(self.pages_cavite.get(k, ()))
                     if p:
-                        t = "%s, p. %s" % (c.cavites[k]["titre"],
-                                           _pages(p))
+                        t = "%s, %s" % (c.cavites[k]["titre"],
+                                        self._numeros(p))
                         for i, l in enumerate(F.couper(
                                 t, w - (5 if nom else 0), corps)):
                             R.append((l, corps, False, None, p[0]))
@@ -870,7 +1003,7 @@ class Ouvrage:
                 lambda F, y, q=q: self.tableau(F, q, 12, y, min(130, W), 9)))
         pas = self._maille_atlas()
         note = ("Échelle des planches : 1/%d. Quadrillage de %d m, %s, nord "
-                "en haut. En marge, les flèches renvoient à la page suivante. "
+                "en haut. En marge, le numéro de la planche voisine. "
                 "Les coordonnées ne sont pas imprimées. Habillage et "
                 "cheminement : Therion. Export du %s." % (
                     self.den, pas, self.projection(), date_du_jour()))
@@ -907,19 +1040,20 @@ class Ouvrage:
             return "".join(x for x in unicodedata.normalize("NFD", t.lower())
                            if x.isalnum())
         L = sorted(self.index, key=cle)
-        n = self.par_colonne
+        n, pas = self.par_colonne, self.pas_index
+        corps = 6.2 if pas < 4 else 8.5
         w = (self.PW - 24) / self.colonnes
         for j, t in enumerate(L[i * n * self.colonnes:
                                 (i + 1) * n * self.colonnes]):
-            x, y = 12 + (j // n) * w, 27 + (j % n) * 3.35
+            x, y = 12 + (j // n) * w, 27 + (j % n) * pas
             p = sorted(self.index[t])
-            tp = _pages(p)
-            place = w - 4 - F.largeur(tp, 6.2, gras=True)
+            tp = self._numeros(p)
+            place = w - 4 - F.largeur(tp, corps, gras=True)
             q = t
-            while F.largeur(q, 6.2) > place and len(q) > 4:
+            while F.largeur(q, corps) > place and len(q) > 4:
                 q = q[:-2].rstrip("… ") + "…"
-            F.ecrire(q, x, y, 6.2)
-            F.ecrire(tp, x + w - 2.5, y, 6.2, ROUGE, gras=True, cale="d")
+            F.ecrire(q, x, y, corps)
+            F.ecrire(tp, x + w - 2.5, y, corps, ROUGE, gras=True, cale="d")
             self.liens.append((self.page, x, y - 2.4, x + w - 2, y + .8, p[0]))
 
     def _maille_atlas(self):
@@ -955,7 +1089,8 @@ class Ouvrage:
         et.ecrire(F, posees, .6)
         self._ecarts(F, v)
         self.perdues_atlas += len(perdues)
-        self.perdues += [(self.page, e["t"].replace("\n", " "))
+        self.perdues += [("planche " + self.numero(self.page),
+                          e["t"].replace("\n", " "))
                          for e in perdues]
         F.trait(.3)
         F.cadre(v.ox, v.oy, v.w, v.h)
@@ -988,7 +1123,7 @@ class Ouvrage:
             nom = next((n for k, n, _ in self.c.groupes if k == g), "")
             F.ecrire(nom, self.OX, 20.5, 8.5, GRIS)
             self.large_sous_titre = F.largeur(nom, 8.5) + 6
-        F.ecrire(str(self.page), self.PW - 12, 18, 22, ROUGE, gras=True,
+        F.ecrire(self.numero(self.page), self.PW - 12, 18, 22, ROUGE, gras=True,
                  cale="d")
         self._galeries(F, v)
         self._renvois(F, i, v)
@@ -996,17 +1131,10 @@ class Ouvrage:
         self._situation(F, t)
 
     def _renvois(self, F, i, v):
-        """« p. 12 » en marge, du côté où la galerie continue."""
-        t = self.T[i]
+        """« pl. 12 » en marge, du côté où la galerie continue."""
         bords = collections.defaultdict(list)
-        for j, q in self.voisins[i]:
-            du, dv = self.T[j][0] - t[0], self.T[j][1] - t[1]
-            x, y = v.P(q)
-            if abs(dv) > .5 * abs(du):
-                if abs(dv) > .09 * self.th:
-                    bords["n" if dv > 0 else "s"].append((x, j))
-            elif abs(du) > .09 * self.tw:
-                bords["e" if du > 0 else "o"].append((y, j))
+        for j, q, bord in self.voisins[i]:
+            bords[bord].append((float(v.P(q)[int(bord in "eo")]), j))
         for bord, L in bords.items():
             vert = bord in "eo"
             a = (v.oy if vert else v.ox) + 6
@@ -1017,7 +1145,7 @@ class Ouvrage:
             for s, j in sorted(L):
                 s = max(min(max(s, a), b), derniere + 13)
                 derniere = s
-                p = "p. %d" % (self.p0 + j)
+                p = "pl. %d" % (j + 1)
                 if vert:
                     x, y = v.ox + v.w + 4.2 if bord == "e" else v.ox - 2, s
                 else:

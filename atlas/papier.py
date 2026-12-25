@@ -70,8 +70,9 @@ class Feuille:
         self.p = Peintre(support)
         if not self.p.isActive():
             raise OSError("Impossible d'écrire le PDF.")
-        self.p.setRenderHints(Peintre.Antialiasing | Peintre.TextAntialiasing
-                              | Peintre.SmoothPixmapTransform)
+        self.p.setRenderHints(Peintre.RenderHint.Antialiasing
+                              | Peintre.RenderHint.TextAntialiasing
+                              | Peintre.RenderHint.SmoothPixmapTransform)
         self._polices, self._mesures = {}, {}
 
     @classmethod
@@ -81,7 +82,7 @@ class Feuille:
         s.setTitle(titre)
         s.setCreator("SpeleoTools")
         s.setPageSize(QtGui.QPageSize(QtCore.QSizeF(largeur, hauteur),
-                                      QtGui.QPageSize.Millimeter))
+                                      QtGui.QPageSize.Unit.Millimeter))
         s.setPageMargins(QtCore.QMarginsF(0, 0, 0, 0))
         return cls(s, police, dpi)
 
@@ -89,10 +90,10 @@ class Feuille:
     def image(cls, largeur, hauteur, police, dpi=150):
         u = dpi / 25.4
         s = QtGui.QImage(int(round(largeur * u)), int(round(hauteur * u)),
-                         QtGui.QImage.Format_RGB32)
+                         QtGui.QImage.Format.Format_RGB32)
         s.setDotsPerMeterX(int(round(dpi / .0254)))
         s.setDotsPerMeterY(int(round(dpi / .0254)))
-        s.fill(Qt.white)
+        s.fill(Qt.GlobalColor.white)
         return cls(s, police, dpi)
 
     def page(self):
@@ -113,16 +114,16 @@ class Feuille:
         # On prend donc la teinte qu'il aurait sur du blanc.
         c = [1 - alpha * (1 - x) for x in c]
         s = QtGui.QPen(couleur(c), epaisseur * self.u)
-        s.setJoinStyle(Qt.RoundJoin)
-        s.setCapStyle(Qt.RoundCap if rond and not tirets else Qt.FlatCap)
+        s.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        s.setCapStyle(Qt.PenCapStyle.RoundCap if rond and not tirets else Qt.PenCapStyle.FlatCap)
         if tirets:
             s.setDashPattern([t / epaisseur for t in tirets])
         self.p.setPen(s)
-        self.p.setBrush(Qt.NoBrush)
+        self.p.setBrush(Qt.BrushStyle.NoBrush)
 
     def fond(self, c, alpha=1.0, garder=False):
         if not garder:
-            self.p.setPen(Qt.NoPen)
+            self.p.setPen(Qt.PenStyle.NoPen)
         self.p.setBrush(QtGui.QBrush(couleur(c, alpha)))
 
     def ligne(self, P):
@@ -147,7 +148,7 @@ class Feuille:
     def restreindre(self, x, y, w, h):
         u = self.u
         self.p.setClipRect(QRectF(x * u, y * u, w * u, h * u),
-                           Qt.IntersectClip)
+                           Qt.ClipOperation.IntersectClip)
 
     # ── texte ───────────────────────────────────────────────────────
     def police(self, corps, italique=False, gras=False):
@@ -157,7 +158,7 @@ class Feuille:
             f.setPointSizeF(max(.5, k[0]))
             f.setItalic(italique)
             f.setBold(gras)
-            f.setHintingPreference(QtGui.QFont.PreferNoHinting)
+            f.setHintingPreference(QtGui.QFont.HintingPreference.PreferNoHinting)
             self._polices[k] = (f, QtGui.QFontMetricsF(f, self.support))
         return self._polices[k]
 
@@ -197,7 +198,7 @@ class Feuille:
             lignes.append((QPointF(dx * u, i * corps * PT * interligne * u), l))
         if halo:
             s = QtGui.QPen(couleur(BLANC), halo * u)
-            s.setJoinStyle(Qt.RoundJoin)
+            s.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             for q, l in lignes:
                 chemin = QtGui.QPainterPath()
                 chemin.addText(q, f, l)

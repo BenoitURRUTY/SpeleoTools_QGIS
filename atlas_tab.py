@@ -36,7 +36,7 @@ class _Impression(QtCore.QThread):
         self.config, self.executable = config, executable
         self.reglages, self.mnt = reglages, mnt
         self.stop, self.erreur, self.arrete = False, "", False
-        self.carte, self.resultat = None, {}
+        self.carte, self.resultat, self.projections = None, {}, []
 
     def run(self):
         try:
@@ -57,6 +57,7 @@ class _Impression(QtCore.QThread):
         c = self.carte = lecture.lire(d, self.config)
         for a in c.avertissements:
             self.dire.emit("⚠ " + a)
+        self.projections = lecture.projections(self.config)
         r = self.reglages
         if r is None:
             return
@@ -86,16 +87,19 @@ class _Impression(QtCore.QThread):
         if r["plan"]:
             R["plan"] = self._feuille(o, base + "_plan")
         if r["coupe"]:
-            if lecture.exporter_coupe(self.config, self.executable,
-                                      self.dire.emit):
-                k = pages.Ouvrage(lecture.lire_coupe(d, self.config, c), r,
+            p = lecture.exporter_coupe(self.config, self.executable,
+                                       self.dire.emit,
+                                       voulue=r.get("coupe_projection") or "")
+            if p:
+                k = pages.Ouvrage(lecture.lire_coupe(d, self.config, c, p), r,
                                   None, self.dire.emit, self.avance.emit,
                                   lambda: self.stop)
                 R["coupe"] = self._feuille(k, base + "_coupe")
+                R["coupe"]["quoi"] = k.c.coupe
                 o.perdues += k.perdues
             else:
-                self.dire.emit("⚠ Ce projet n'a aucun dessin en coupe "
-                               "développée : pas de coupe.")
+                self.dire.emit("⚠ Ce projet n'a aucun dessin en coupe : pas "
+                               "de coupe.")
         if r["atlas"]:
             f = "%s_atlas_%s.pdf" % (base, r["atlas_format"])
             R["atlas"] = o.atlas(f)
@@ -108,8 +112,7 @@ class _Impression(QtCore.QThread):
                                o.rendu.non_dessines.most_common(8)))
         for page, nom in o.perdues[:30]:
             self.dire.emit("Nom sans place, %s : %s" % (
-                page if isinstance(page, str) else "page %s" % page,
-                nom.replace("\n", " ")))
+                page, nom.replace("\n", " ")))
         pages.ecrire_reglages(sorties, o.r)
 
     @staticmethod
@@ -163,7 +166,7 @@ class AtlasMixin:
         g = QtWidgets.QGroupBox("Ce qu'on imprime")
         q = QtWidgets.QGridLayout(g)
         self.chkAtPlan = QtWidgets.QCheckBox("Plan d'ensemble")
-        self.chkAtCoupe = QtWidgets.QCheckBox("Coupe développée")
+        self.chkAtCoupe = QtWidgets.QCheckBox("Coupe")
         self.chkAtAtlas = QtWidgets.QCheckBox("Atlas à feuilleter")
         self.comboAtPlanFormat = QtWidgets.QComboBox()
         self.comboAtCoupeFormat = QtWidgets.QComboBox()
@@ -202,14 +205,23 @@ class AtlasMixin:
             q.addWidget(e, i, 4)
             for w in (f, e):
                 case.toggled.connect(w.setEnabled)
-        q.setColumnStretch(5, 1)
+        # deux sortes de coupe dans le projet : on choisit laquelle
+        self.comboAtCoupeQuoi = QtWidgets.QComboBox()
+        self.comboAtCoupeQuoi.addItem(AUTO, "")
+        self.comboAtCoupeQuoi.setToolTip(
+            "Automatique : celle qui a le plus de dessins.")
+        self.chkAtCoupe.toggled.connect(self.comboAtCoupeQuoi.setEnabled)
+        self.comboAtCoupeQuoi.setEnabled(False)
+        self.comboAtCoupeQuoi.hide()
+        q.addWidget(self.comboAtCoupeQuoi, 1, 5)
+        q.setColumnStretch(6, 1)
         self.chkAtGarder = QtWidgets.QCheckBox(
-            "Garder les numéros de page du dernier atlas")
+            "Garder les numéros de planche du dernier atlas")
         self.chkAtGarder.setToolTip(
             "Les nouvelles galeries vont sur des planches ajoutées à la fin. "
-            "Décochez pour refaire le découpage.")
+            "Décochez pour tout ranger et numéroter à neuf.")
         self.chkAtGarder.setChecked(True)
-        q.addWidget(self.chkAtGarder, 3, 0, 1, 6)
+        q.addWidget(self.chkAtGarder, 3, 0, 1, 7)
         v.addWidget(g)
 
         g = QtWidgets.QGroupBox("Les textes")
@@ -342,6 +354,12 @@ class AtlasMixin:
                          (self.comboAtAtlasEchelle, "atlas_echelle"),
                          (self.comboAtCouleurs, "couleurs")):
             combo.setCurrentIndex(max(0, combo.findData(r[k])))
+        p = r["coupe_projection"]
+        self._at_coupes([], "")
+        if p:                          # le choix d'avant, en attendant de lire
+            self.comboAtCoupeQuoi.addItem(lecture.nom_projection(p), p)
+            self.comboAtCoupeQuoi.setCurrentIndex(1)
+            self.comboAtCoupeQuoi.show()
         for case, k in ((self.chkAtPlan, "plan"), (self.chkAtAtlas, "atlas"),
                         (self.chkAtCoupe, "coupe"),
                         (self.chkAtGarder, "garder")):
@@ -430,6 +448,7 @@ class AtlasMixin:
             self.progressAtlas.hide()
             if t.carte is not None:
                 self._at_montrer_carte(t.carte)
+                self._at_coupes(t.projections)
             if t.arrete:
                 self.textLogAtlas.append("Arrêté.")
             elif t.erreur:
@@ -449,6 +468,19 @@ class AtlasMixin:
         if self._at_travail is None:
             self._at_lancer(None, None, lambda t: self.textLogAtlas.append(
                 "Projet lu."))
+
+    def _at_coupes(self, projections, choix=None):
+        """Les coupes dessinées ; la liste ne sert que s'il y en a plusieurs."""
+        combo = self.comboAtCoupeQuoi
+        choix = combo.currentData() if choix is None else choix
+        combo.clear()
+        combo.addItem(AUTO, "")
+        for p, n in projections:
+            combo.addItem("%s, %d dessin%s" % (
+                lecture.nom_projection(p).replace("coupe ", ""), n,
+                "s" if n > 1 else ""), p)
+        combo.setCurrentIndex(max(0, combo.findData(choix or "")))
+        combo.setVisible(len(projections) > 1)
 
     def _at_montrer_carte(self, c):
         premiere = self._at_carte is None and not self._at_connus
@@ -485,6 +517,7 @@ class AtlasMixin:
             note=self.editAtNote.text(),
             ecarts=self.editAtEcarts.toPlainText(),
             coupe=self.chkAtCoupe.isChecked(),
+            coupe_projection=self.comboAtCoupeQuoi.currentData() or "",
             coupe_format=self.comboAtCoupeFormat.currentData(),
             coupe_echelle=self.comboAtCoupeEchelle.currentData(),
             atlas=self.chkAtAtlas.isChecked(),
@@ -516,10 +549,10 @@ class AtlasMixin:
             L.append("Plan au 1/%d sur une feuille %s." % (
                 R["plan"]["echelle"], R["plan"]["format"]))
         if "coupe" in R:
-            L.append("Coupe au 1/%d sur une feuille %s." % (
-                R["coupe"]["echelle"], R["coupe"]["format"]))
+            L.append("%s au 1/%d sur une feuille %s." % (
+                R["coupe"]["quoi"].capitalize(), R["coupe"]["echelle"], R["coupe"]["format"]))
         elif self.chkAtCoupe.isChecked():
-            L.append("Pas de coupe : aucun dessin en coupe développée.")
+            L.append("Pas de coupe : aucun dessin en coupe.")
         if "atlas" in R:
             q = R["atlas"]
             L.append("Atlas au 1/%d : %d pages, dont %d planche%s." % (

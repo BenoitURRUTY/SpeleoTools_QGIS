@@ -17,7 +17,8 @@ PLUGIN = os.path.dirname(ICI)
 WORK = tempfile.mkdtemp(prefix="speleo_therion_")
 shutil.copytree(PLUGIN, os.path.join(WORK, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
-sys.path[:0] = [WORK, "/usr/share/qgis/python/plugins"]
+sys.path[:0] = [WORK, os.environ.get(
+    "QGIS_PLUGINS", "/usr/share/qgis/python/plugins")]
 
 from qgis.testing import start_app                            # noqa: E402
 app = start_app()

@@ -14,7 +14,8 @@ WORK = tempfile.mkdtemp(prefix="speleo_plugin_")
 shutil.copytree(PLUGIN, os.path.join(WORK, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
 sys.path.insert(0, WORK)
-sys.path.insert(0, "/usr/share/qgis/python/plugins")
+sys.path.insert(0, os.environ.get(
+    "QGIS_PLUGINS", "/usr/share/qgis/python/plugins"))
 
 from qgis.testing import start_app
 from qgis.testing.mocked import get_iface
@@ -40,7 +41,7 @@ from SpeleoTools.speleo_provider import SpeleoToolsProvider
 # les boîtes de dialogue modales bloqueraient un test sans interface
 from qgis.PyQt import QtWidgets as _W
 for _m in ("information", "warning", "critical", "question"):
-    setattr(_W.QMessageBox, _m, staticmethod(lambda *a, **k: _W.QMessageBox.Ok))
+    setattr(_W.QMessageBox, _m, staticmethod(lambda *a, **k: _W.QMessageBox.StandardButton.Ok))
 
 iface = get_iface()
 

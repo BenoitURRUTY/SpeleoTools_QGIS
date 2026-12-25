@@ -89,13 +89,13 @@ class Relief(Grille):
             rgb[..., 1] = rgb[..., 2] = g
             rgb[..., 3] = 255
             image = QtGui.QImage(rgb.tobytes(), i1 - i0, j1 - j0,
-                                 4 * (i1 - i0), QtGui.QImage.Format_RGB32)
+                                 4 * (i1 - i0), QtGui.QImage.Format.Format_RGB32)
             # trois fois plus fin : les lecteurs de PDF n'interpolent pas tous
             f = 3 if max(i1 - i0, j1 - j0) * 3 <= 5000 else 1
             if f > 1:
                 image = image.scaled((i1 - i0) * f, (j1 - j0) * f,
-                                     Qt.IgnoreAspectRatio,
-                                     Qt.SmoothTransformation)
+                                     Qt.AspectRatioMode.IgnoreAspectRatio,
+                                     Qt.TransformationMode.SmoothTransformation)
             a = v.P((self.x0 + i0 * self.pas, self.y1 - j0 * self.pas))
             b = v.P((self.x0 + i1 * self.pas, self.y1 - j1 * self.pas))
             u = F.u

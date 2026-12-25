@@ -15,7 +15,7 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 W = tempfile.mkdtemp(prefix="speleo_atlas_")
 shutil.copytree(os.path.dirname(ICI), os.path.join(W, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
-sys.path[:0] = [W, "/usr/share/qgis/python/plugins", ICI]
+sys.path[:0] = [W, os.environ.get("QGIS_PLUGINS", "/usr/share/qgis/python/plugins"), ICI]
 from qgis.testing import start_app                            # noqa: E402
 app = start_app()
 import numpy as np                                            # noqa: E402
@@ -100,13 +100,38 @@ for i, L in c.points.items():
         ["xs", "m", "l", "xl"][k % 4]]
 
 # ── la coupe développée ─────────────────────────────────────────────────
-assert lecture.exporter_coupe(config, tc.trouver_therion())
+assert lecture.exporter_coupe(config, tc.trouver_therion()) == "extended"
 k = lecture.lire_coupe(d, config, c)
 assert k.coupe and len(k.scraps) == 6 and k.longueur == c.longueur
 e = k.emprise()
 assert abs(e[1] - (c.zmin - 1)) < .5 and abs(e[3] - (c.zmax + 1.5)) < .5, e
 r = pages.Ouvrage(k, dict(pages.DEFAUTS)).plan(os.path.join(W, "coupe.pdf"))
 assert r["bandes"] == 1
+
+# deux tiers des dessins en coupe projetée : c'est elle qu'on imprime
+E = os.path.join(W, "projetée")
+ca.ecrire(E)
+for i, n in enumerate(sorted(f for f in os.listdir(E) if f.endswith(".th2"))):
+    if i % 3:
+        t = open(os.path.join(E, n), encoding="utf-8").read()
+        open(os.path.join(E, n), "w", encoding="utf-8").write(t.replace(
+            "-projection extended", "-projection [elevation 17]"))
+g = tc.Thconfig.lire(os.path.join(E, os.path.basename(projet)))
+P = dict(lecture.projections(g))
+assert set(P) == {"extended", "[elevation 17]"} and \
+    P["[elevation 17]"] > P["extended"], P
+q = lecture.exporter(g, tc.trouver_therion())
+messages.clear()
+assert lecture.exporter_coupe(g, tc.trouver_therion(), messages.append) == \
+    "[elevation 17]"
+assert any("Laissé de côté : coupe développée" in m for m in messages)
+u = lecture.lire_coupe(q, g, lecture.lire(q, g), "[elevation 17]")
+assert u.coupe == "coupe projetée (17°)" and len(u.scraps) >= 2
+e = u.emprise()
+assert c.zmin - 2 < e[1] and e[3] < c.zmax + 2, (e, c.zmin, c.zmax)
+assert lecture.exporter_coupe(g, tc.trouver_therion(),
+                              voulue="extended") == "extended"
+print("ok  coupe projetée : la plus dessinée, ou celle qu'on choisit")
 print("ok  coupe développée, aux vraies altitudes : %s au 1/%d" % (
     r["format"], r["echelle"]))
 

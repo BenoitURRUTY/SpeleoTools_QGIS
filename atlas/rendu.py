@@ -265,7 +265,7 @@ class Rendu:
 
     def _chemin(self, F, v, anneaux, pas=.06):
         q = QtGui.QPainterPath()
-        q.setFillRule(Qt.OddEvenFill)
+        q.setFillRule(Qt.FillRule.OddEvenFill)
         for a in anneaux:
             q.addPolygon(polygone(F.points(v.alleger(a, pas))))
             q.closeSubpath()
@@ -275,13 +275,16 @@ class Rendu:
         c, p, s = self.c, F.p, self.c.scraps[i]
         if s["anneaux"]:
             contour = self._chemin(F, v, s["anneaux"])
-            F.fond(self.fond[i], .90 if detail else 1.0)
+            if c.coupe and self.mode == "altitude":
+                self._degrade(F, v)
+            else:
+                F.fond(self.fond[i], .90 if detail else 1.0)
             p.drawPath(contour)
             aires = [a for a in c.aires.get(i, ())
                      if a["type"] not in SANS_FOND]
             if aires:
                 p.save()
-                p.setClipPath(contour, Qt.IntersectClip)
+                p.setClipPath(contour, Qt.ClipOperation.IntersectClip)
                 for a in aires:
                     F.fond(FONDS.get(a["type"], (.80, .78, .72, .55)))
                     p.drawPath(self._chemin(F, v, a["anneaux"]))
@@ -302,6 +305,19 @@ class Rendu:
                 if q["type"] not in MUETS and v.dedans(q["xy"]):
                     self.symbole(F, *v.P(q["xy"]), genre_symbole(q), q["cap"],
                                  q["xy"], q["taille"])
+
+    def _degrade(self, F, v):
+        """En coupe, l'altitude se lit d'un bout à l'autre d'un puits : une
+        couleur par dessin ferait des marches."""
+        z0, z1 = self.c.zmin, max(self.c.zmax, self.c.zmin + 1.0)
+        haut, bas = polygone(F.points(np.array(
+            [v.P((v.b[0], z)) for z in (z1, z0)])))
+        g = QtGui.QLinearGradient(0, haut.y(), 0, bas.y())
+        for k in range(5):
+            g.setColorAt(k / 4.0, couleur(self.par_altitude(
+                z1 + (z0 - z1) * k / 4.0)))
+        F.p.setPen(Qt.PenStyle.NoPen)
+        F.p.setBrush(QtGui.QBrush(g))
 
     def _ligne(self, F, v, l, detail, gros):
         t, g = l["type"], l["genre"]
@@ -393,8 +409,8 @@ class Rendu:
         p.scale(k * F.u, -k * F.u)
         for epais, teinte in ((.17, BLANC), (.055, c)):
             s = QtGui.QPen(couleur(teinte), epais)
-            s.setCapStyle(Qt.RoundCap)
-            s.setJoinStyle(Qt.RoundJoin)
+            s.setCapStyle(Qt.PenCapStyle.RoundCap)
+            s.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.strokePath(chemin, s)
 
     def courant_d_air(self, F, x, y, cap, saison="", taille="m", c=ENCRE):
@@ -410,16 +426,16 @@ class Rendu:
         self._uis(F, x, y, cap, UU, q, c)
         if saison:
             p, s = F.p, QtGui.QPen(couleur(c), .055)
-            s.setCapStyle(Qt.RoundCap)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QtGui.QBrush(Qt.white))
+            s.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QtGui.QBrush(Qt.GlobalColor.white))
             p.drawEllipse(QPointF(0, .05), .3, .3)
             p.setPen(s)
             p.drawLines([QLineF(-.1732, -.05, .1732, .15),
                          QLineF(.1732, -.05, -.1732, .15),
                          QLineF(0, -.15, 0, .25)])
             if saison == "summer":
-                p.setPen(Qt.NoPen)
+                p.setPen(Qt.PenStyle.NoPen)
                 p.drawEllipse(QPointF(0, .05), .15, .15)
                 p.setPen(s)
                 p.drawEllipse(QPointF(0, .05), .1, .1)
@@ -429,7 +445,7 @@ class Rendu:
         q = QtGui.QPainterPath()
         _bezier(q, EAU)
         self._uis(F, x, y, cap, UU * TAILLES[taille], q, BLEU)
-        F.p.setPen(Qt.NoPen)
+        F.p.setPen(Qt.PenStyle.NoPen)
         F.p.setBrush(QtGui.QBrush(couleur(BLEU)))
         F.p.drawPolygon(polygone(_pointe(0, .5, math.pi / 2, .32)))
         F.p.restore()
@@ -710,10 +726,10 @@ def quadrillage(F, v, pas):
     F.segments(q - (0, 1.3), q + (0, 1.3))
 
 
-def niveaux(F, v, pas):
-    """Lignes d'altitude d'une coupe."""
+def niveaux(F, v, pas, corps=7):
+    """Lignes d'altitude d'une coupe, discrètes sous le dessin."""
     for z in np.arange(math.ceil(v.b[1] / pas) * pas, v.b[3], pas):
         x, y = v.P((v.b[0], z))
-        F.trait(.1, (.5, .5, .5), alpha=.5)
+        F.trait(.12, (.84, .86, .87))
         F.ligne([(x, y), (x + v.w, y)])
-        F.ecrire("%d m" % z, x + 1.5, y - 1, 7, GRIS)
+        F.ecrire("%d m" % z, x + 1.5, y - .14 * corps, corps, GRIS)

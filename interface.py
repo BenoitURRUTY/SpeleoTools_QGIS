@@ -40,7 +40,7 @@ PAGES = {
         "Controle.md", "controle"),
     "tabAtlas": (
         "Atlas PDF", "Imprimer une cavité dessinée dans Therion : plan "
-        "d'ensemble, coupe développée, atlas à feuilleter.", "Atlas.md", "atlas"),
+        "d'ensemble, coupe, atlas à feuilleter.", "Atlas.md", "atlas"),
     "tabReunir": (
         "Réunir ou compléter", "Faire un seul réseau de plusieurs relevés, ou "
         "ajouter à un projet les visées d'un relevé plus récent.",
@@ -128,7 +128,7 @@ def retenir(nom, valeur):
 def dessin(nom, couleur, taille=20):
     """Une icône au trait, dans la couleur demandée."""
     icone = QtGui.QPixmap(taille * 2, taille * 2)
-    icone.fill(Qt.transparent)
+    icone.fill(Qt.GlobalColor.transparent)
     try:
         from qgis.PyQt.QtSvg import QSvgRenderer
     except ImportError:                              # pragma: no cover
@@ -139,7 +139,7 @@ def dessin(nom, couleur, taille=20):
            'stroke-linecap="round" stroke-linejoin="round"/></svg>'
            % (DESSINS[nom], couleur, epais))
     peintre = QtGui.QPainter(icone)
-    peintre.setRenderHint(QtGui.QPainter.Antialiasing)
+    peintre.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
     QSvgRenderer(QtCore.QByteArray(svg.encode())).render(peintre)
     peintre.end()
     icone.setDevicePixelRatio(2.0)
@@ -148,7 +148,7 @@ def dessin(nom, couleur, taille=20):
 
 def couleurs(palette):
     """Les teintes de la fenêtre, déduites du thème de QGIS, clair ou sombre."""
-    fond = palette.color(QtGui.QPalette.Window)
+    fond = palette.color(QtGui.QPalette.ColorRole.Window)
     sombre = fond.lightness() < 128
     if sombre:
         return dict(sombre=True, accent="#4FB3BF", survol="#6CC5CF",
@@ -213,7 +213,7 @@ class _Suiveur(QtCore.QObject):
     """Cache un groupe dès qu'il est désactivé : on ne montre que l'utile."""
 
     def eventFilter(self, objet, evenement):
-        if evenement.type() == QtCore.QEvent.EnabledChange:
+        if evenement.type() == QtCore.QEvent.Type.EnabledChange:
             objet.setVisible(objet.isEnabledTo(objet.parentWidget()))
         return False
 
@@ -244,13 +244,13 @@ class InterfaceMixin:
         menu.setIndentation(0)
         menu.setFixedWidth(206)
         menu.setIconSize(QtCore.QSize(20, 20))
-        menu.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        menu.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         menu.setExpandsOnDoubleClick(False)
         for cle, titre, pages in FAMILLES:
             famille = QtWidgets.QTreeWidgetItem(menu)
-            famille.setData(0, Qt.UserRole, "famille:" + cle)
-            famille.setData(0, Qt.UserRole + 1, titre)
-            famille.setFlags(Qt.ItemIsEnabled)
+            famille.setData(0, Qt.ItemDataRole.UserRole, "famille:" + cle)
+            famille.setData(0, Qt.ItemDataRole.UserRole + 1, titre)
+            famille.setFlags(Qt.ItemFlag.ItemIsEnabled)
             police = QtGui.QFont(self.font())
             police.setBold(True)
             police.setPointSizeF(max(7.0, police.pointSizeF() * 0.88))
@@ -271,7 +271,7 @@ class InterfaceMixin:
                 self._ui_pages[page] = habillee
                 onglets.addTab(habillee, titre_page)
                 it = QtWidgets.QTreeWidgetItem(famille, [titre_page])
-                it.setData(0, Qt.UserRole, page)
+                it.setData(0, Qt.ItemDataRole.UserRole, page)
                 it.setIcon(0, dessin(icone, self._ui_couleurs["accent"]))
                 it.setToolTip(0, phrase)
                 self._ui_items[page] = it
@@ -298,17 +298,17 @@ class InterfaceMixin:
     def _ui_titre_famille(self, famille):
         famille.setText(0, "%s  %s" % (
             "▾" if famille.isExpanded() else "▸",
-            famille.data(0, Qt.UserRole + 1).upper()))
+            famille.data(0, Qt.ItemDataRole.UserRole + 1).upper()))
 
     def _ui_clic(self, item, _colonne=0):
-        cle = item.data(0, Qt.UserRole)
+        cle = item.data(0, Qt.ItemDataRole.UserRole)
         if cle.startswith("famille:"):
             item.setExpanded(not item.isExpanded())
             self._ui_titre_famille(item)
             retenir("ouvert_" + cle[8:], item.isExpanded())
 
     def _ui_change(self, item, _avant=None):
-        page = item.data(0, Qt.UserRole) if item is not None else ""
+        page = item.data(0, Qt.ItemDataRole.UserRole) if item is not None else ""
         if page in self._ui_pages:
             self.tabWidget.setCurrentWidget(self._ui_pages[page])
             retenir("page", page)
@@ -384,20 +384,20 @@ class InterfaceMixin:
         aide = QtWidgets.QToolButton()
         aide.setText("Notice")
         aide.setProperty("role", "lien")
-        aide.setCursor(Qt.PointingHandCursor)
+        aide.setCursor(Qt.CursorShape.PointingHandCursor)
         aide.setToolTip("Ouvre la fiche de cet outil dans le navigateur")
         aide.clicked.connect(lambda _=False, d=doc: QtGui.QDesktopServices
                              .openUrl(QtCore.QUrl(DOC + d)))
-        h.addWidget(aide, 0, Qt.AlignTop)
+        h.addWidget(aide, 0, Qt.AlignmentFlag.AlignTop)
         v.addWidget(entete)
 
         # un contenu qui défile déjà, ou qui remplit sa page, reste tel quel
         contenu.show()
         if page == "pageTherion" or contenu.findChildren(
-                QtWidgets.QScrollArea, options=Qt.FindDirectChildrenOnly):
+                QtWidgets.QScrollArea, options=Qt.FindChildOption.FindDirectChildrenOnly):
             for zone in contenu.findChildren(
-                    QtWidgets.QScrollArea, options=Qt.FindDirectChildrenOnly):
-                zone.setFrameShape(QtWidgets.QFrame.NoFrame)
+                    QtWidgets.QScrollArea, options=Qt.FindChildOption.FindDirectChildrenOnly):
+                zone.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
                 self._ui_aerer(zone.widget().layout())
             if page == "pageTherion":
                 contenu.layout().setContentsMargins(18, 10, 18, 12)
@@ -406,7 +406,7 @@ class InterfaceMixin:
             self._ui_aerer(contenu.layout())
             zone = QtWidgets.QScrollArea()
             zone.setWidgetResizable(True)
-            zone.setFrameShape(QtWidgets.QFrame.NoFrame)
+            zone.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
             zone.setWidget(contenu)
             v.addWidget(zone, 1)
         if page in self._PIEDS:
@@ -435,11 +435,11 @@ class InterfaceMixin:
             pli = QtWidgets.QToolButton()
             pli.setProperty("role", "pli")
             pli.setCheckable(True)
-            pli.setCursor(Qt.PointingHandCursor)
+            pli.setCursor(Qt.CursorShape.PointingHandCursor)
             derniere = QtWidgets.QLabel("")
             derniere.setObjectName("derniereLigne")
-            derniere.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
-                                   QtWidgets.QSizePolicy.Preferred)
+            derniere.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored,
+                                   QtWidgets.QSizePolicy.Policy.Preferred)
             ligne.addWidget(pli)
             ligne.addWidget(derniere, 1)
             texte.setProperty("role", "journal")
@@ -469,7 +469,7 @@ class InterfaceMixin:
             b = getattr(self, nom)
             b.setStyleSheet("")
             b.setProperty("role", "etape" if nom == "btnCgEditer" else "principal")
-            b.setCursor(Qt.PointingHandCursor)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setText(b.text().replace("▶", "").strip())
             ligne.addWidget(b)
         v.addLayout(ligne)
@@ -573,7 +573,7 @@ class InterfaceMixin:
         lien = QtWidgets.QToolButton()
         lien.setProperty("role", "pli")
         lien.setCheckable(True)
-        lien.setCursor(Qt.PointingHandCursor)
+        lien.setCursor(Qt.CursorShape.PointingHandCursor)
         groupe.setTitle("")
         groupe.setProperty("role", "nu")
         parent = groupe.parentWidget().layout()
@@ -594,7 +594,7 @@ class InterfaceMixin:
                  self.chkSVF, self.chkOpenness, self.chkSLRM, self.chkVAT]
         conseil = {self.chkMultiHillshade, self.chkSVF, self.chkVAT}
         reglages = [w for w in groupe.findChildren(
-            QtWidgets.QWidget, options=Qt.FindDirectChildrenOnly)
+            QtWidgets.QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
             if w not in cases and not isinstance(w, QtWidgets.QLayout)]
         barre = QtWidgets.QWidget()
         h = QtWidgets.QHBoxLayout(barre)
@@ -622,7 +622,7 @@ class InterfaceMixin:
         lien = QtWidgets.QToolButton()
         lien.setProperty("role", "pli")
         lien.setCheckable(True)
-        lien.setCursor(Qt.PointingHandCursor)
+        lien.setCursor(Qt.CursorShape.PointingHandCursor)
         h.addWidget(lien)
         parent = groupe.parentWidget().layout()
         parent.insertWidget(parent.indexOf(groupe), barre)

@@ -196,20 +196,20 @@ def check_and_install(parent_widget=None, silent_if_ok: bool = True) -> bool:
 
     msg = QtWidgets.QMessageBox(parent_widget)
     msg.setWindowTitle("SpeleoTools — Installation des dépendances")
-    msg.setTextFormat(Qt.RichText)
+    msg.setTextFormat(Qt.TextFormat.RichText)
     msg.setText("<br>".join(lines))
-    msg.setIcon(QtWidgets.QMessageBox.Question)
+    msg.setIcon(QtWidgets.QMessageBox.Icon.Question)
 
     btn_install   = msg.addButton("📦 Installer maintenant",
-                                   QtWidgets.QMessageBox.AcceptRole)
+                                   QtWidgets.QMessageBox.ButtonRole.AcceptRole)
     btn_required  = msg.addButton("⚠ Installer seulement les requis",
-                                   QtWidgets.QMessageBox.ActionRole)
+                                   QtWidgets.QMessageBox.ButtonRole.ActionRole)
     btn_skip      = msg.addButton("Ignorer (mode dégradé)",
-                                   QtWidgets.QMessageBox.RejectRole)
+                                   QtWidgets.QMessageBox.ButtonRole.RejectRole)
 
     # Cacher le bouton "requis seulement" s'il n'y a pas d'optionnels
     btn_required.setVisible(bool(missing_optional))
-    msg.exec_()
+    msg.exec()
     clicked = msg.clickedButton()
 
     if clicked == btn_skip:
@@ -229,7 +229,7 @@ def check_and_install(parent_widget=None, silent_if_ok: bool = True) -> bool:
     progress = QtWidgets.QProgressDialog(
         "Installation des packages…", "Annuler", 0, 0, parent_widget)
     progress.setWindowTitle("SpeleoTools — pip install")
-    progress.setWindowModality(Qt.WindowModal)
+    progress.setWindowModality(Qt.WindowModality.WindowModal)
     progress.setMinimumDuration(0)
     progress.setMinimumWidth(420)
     progress.show()
@@ -251,7 +251,7 @@ def check_and_install(parent_widget=None, silent_if_ok: bool = True) -> bool:
 
         result_box = QtWidgets.QMessageBox(parent_widget)
         result_box.setWindowTitle("Installation réussie")
-        result_box.setIcon(QtWidgets.QMessageBox.Information)
+        result_box.setIcon(QtWidgets.QMessageBox.Icon.Information)
         result_box.setText(
             "✅ <b>Packages installés avec succès !</b><br><br>"
             "Si certains packages ne sont pas encore disponibles dans cette session, "
@@ -261,13 +261,13 @@ def check_and_install(parent_widget=None, silent_if_ok: bool = True) -> bool:
         detail.setPlainText(output[-3000:])   # afficher les 3000 derniers chars
         detail.setMaximumHeight(200)
         result_box.layout().addWidget(detail, result_box.layout().rowCount(), 0, 1, -1)
-        result_box.exec_()
+        result_box.exec()
         return True
 
     else:
         err_box = QtWidgets.QMessageBox(parent_widget)
         err_box.setWindowTitle("Erreur d'installation")
-        err_box.setIcon(QtWidgets.QMessageBox.Critical)
+        err_box.setIcon(QtWidgets.QMessageBox.Icon.Critical)
         err_box.setText(
             "❌ <b>L'installation a échoué.</b><br><br>"
             "Essayez manuellement dans la console Python QGIS :<br>"
@@ -279,7 +279,7 @@ def check_and_install(parent_widget=None, silent_if_ok: bool = True) -> bool:
         detail.setPlainText(output[-3000:])
         detail.setMaximumHeight(200)
         err_box.layout().addWidget(detail, err_box.layout().rowCount(), 0, 1, -1)
-        err_box.exec_()
+        err_box.exec()
         return len(missing_required) == 0
 
 

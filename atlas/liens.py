@@ -14,9 +14,11 @@ def _texte(t):
     return b"<FEFF" + t.encode("utf-16-be").hex().upper().encode() + b">"
 
 
-def ajouter(chemin, hauteur, liens=(), signets=()):
+def ajouter(chemin, hauteur, liens=(), signets=(), numeros=()):
     """`liens` : [(page, x0, y0, x1, y1, page visée)] ; `signets` :
-    [(titre, page)]. Les pages comptent à partir de 1.
+    [(titre, page)]. Les pages comptent à partir de 1. `numeros` : [(page,
+    style, premier)], pour que le lecteur de PDF affiche les numéros imprimés ;
+    style « r » : i, ii ; « D » : 1, 2 ; « A » : A, B.
 
     Rend False, sans rien changer, si le fichier n'a pas la forme attendue.
     """
@@ -75,6 +77,14 @@ def ajouter(chemin, hauteur, liens=(), signets=()):
         neufs[racine] = re.sub(rb"/(Outlines\s+\d+ 0 R|PageMode\s*/\w+)", b"",
                                catalogue)[:-2] + \
             b"/Outlines %d 0 R/PageMode/UseOutlines>>" % tete
+    numeros = [q for q in numeros if 1 <= q[0] <= len(feuilles)]
+    if numeros:
+        neufs[racine] = re.sub(
+            rb"/PageLabels\s*(\d+ 0 R|<<.*?>>\s*\]\s*>>)", b"",
+            neufs.get(racine, catalogue), flags=re.S)[:-2] + \
+            b"/PageLabels<</Nums[" + b"".join(
+                b"%d<</S/%s/St %d>>" % (p - 1, s.encode(), n)
+                for p, s, n in numeros) + b"]>>>>"
     if not neufs:
         return True
     bloc, table = b"\n", b"xref\n0 1\n0000000000 65535 f \n"

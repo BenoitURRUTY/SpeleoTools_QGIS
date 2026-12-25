@@ -128,7 +128,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
 
         # Mémoriser les sélections courantes (par ID)
         def current_id(combo):
-            return combo.currentData(Qt.UserRole)
+            return combo.currentData(Qt.ItemDataRole.UserRole)
 
         all_combos = (combos_mnt + combos_raster + combos_vector + combos_lines + combos_points
                       + combos_lignes_opt + combos_points_opt + combos_polygones)
@@ -186,7 +186,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         for combo in all_combos:
             prev = devine.get(combo) or prev_ids.get(combo)
             if prev:
-                idx = combo.findData(prev, Qt.UserRole)
+                idx = combo.findData(prev, Qt.ItemDataRole.UserRole)
                 if idx >= 0:
                     combo.setCurrentIndex(idx)
             combo.blockSignals(False)
@@ -239,7 +239,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
 
     def get_layer_by_combo(self, combo):
         """Retourne la couche sélectionnée dans un combobox via son ID stocké."""
-        layer_id = combo.currentData(Qt.UserRole)
+        layer_id = combo.currentData(Qt.ItemDataRole.UserRole)
         if layer_id:
             layer = QgsProject.instance().mapLayer(layer_id)
             if layer:

@@ -15,7 +15,8 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 W = tempfile.mkdtemp(prefix="speleo_controle_")
 shutil.copytree(os.path.dirname(ICI), os.path.join(W, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
-sys.path[:0] = [W, "/usr/share/qgis/python/plugins", ICI]
+sys.path[:0] = [W, os.environ.get(
+    "QGIS_PLUGINS", "/usr/share/qgis/python/plugins"), ICI]
 from qgis.testing import start_app                            # noqa: E402
 app = start_app()
 import numpy as np                                            # noqa: E402
@@ -167,10 +168,10 @@ def sur_scan(s):
             x * np.sin(a) + y * np.cos(a))
 
 
-image = QtGui.QImage(2600, 3000, QtGui.QImage.Format_RGB32)
-image.fill(QtCore.Qt.white)
+image = QtGui.QImage(2600, 3000, QtGui.QImage.Format.Format_RGB32)
+image.fill(QtCore.Qt.GlobalColor.white)
 p = QtGui.QPainter(image)
-p.setPen(QtGui.QPen(QtCore.Qt.black, 6))
+p.setPen(QtGui.QPen(QtCore.Qt.GlobalColor.black, 6))
 for v, _t in M.paires:
     if "Merle" in v.survey:
         p.drawLine(QtCore.QLineF(*sur_scan(v.de), *sur_scan(v.vers)))

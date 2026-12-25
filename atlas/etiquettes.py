@@ -196,11 +196,11 @@ class Couverture:
 
     def __init__(self, rendu, v, finesse=3.0):
         w, h = int(v.w * finesse) + 1, int(v.h * finesse) + 1
-        image = QtGui.QImage(w, h, QtGui.QImage.Format_RGB32)
-        image.fill(Qt.black)
+        image = QtGui.QImage(w, h, QtGui.QImage.Format.Format_RGB32)
+        image.fill(Qt.GlobalColor.black)
         p = QtGui.QPainter(image)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QtGui.QBrush(Qt.white))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QtGui.QBrush(Qt.GlobalColor.white))
         faux = type("F", (), {"points": staticmethod(
             lambda P: np.asarray(P, float) * finesse)})
         p.translate(-v.ox * finesse, -v.oy * finesse)

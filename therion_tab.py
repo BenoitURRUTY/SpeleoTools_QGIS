@@ -107,7 +107,7 @@ def _liste(valeurs, courante="", editable=True):
     c.addItems(valeurs)
     c.setCurrentIndex(valeurs.index(courante))
     # la molette ne doit pas changer un réglage en faisant défiler le tableau
-    c.setFocusPolicy(Qt.StrongFocus)
+    c.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     c.wheelEvent = lambda e: e.ignore()
     return c
 
@@ -144,7 +144,7 @@ class AjouterOption(QtWidgets.QDialog):
         self.aide = QtWidgets.QLabel()
         self.aide.setWordWrap(True)
         self.aide.setMinimumHeight(74)
-        self.aide.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.aide.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         v.addWidget(self.aide)
         forme = QtWidgets.QFormLayout()
         self.valeur = QtWidgets.QComboBox()
@@ -152,9 +152,9 @@ class AjouterOption(QtWidgets.QDialog):
         forme.addRow("Valeur :", self.valeur)
         v.addLayout(forme)
         self.boutons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        self.boutons.button(QtWidgets.QDialogButtonBox.Ok).setText("Ajouter")
-        self.boutons.button(QtWidgets.QDialogButtonBox.Cancel).setText(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        self.boutons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText("Ajouter")
+        self.boutons.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText(
             "Annuler")
         self.boutons.accepted.connect(self.accept)
         self.boutons.rejected.connect(self.reject)
@@ -163,7 +163,7 @@ class AjouterOption(QtWidgets.QDialog):
         self.tout.toggled.connect(self.remplir)
         self.arbre.currentItemChanged.connect(self._montrer)
         self.arbre.itemDoubleClicked.connect(
-            lambda i, _c: i.data(0, Qt.UserRole) and self.accept())
+            lambda i, _c: i.data(0, Qt.ItemDataRole.UserRole) and self.accept())
         self.remplir()
 
     def remplir(self, *_):
@@ -177,7 +177,7 @@ class AjouterOption(QtWidgets.QDialog):
             if nom not in familles:
                 f = QtWidgets.QTreeWidgetItem(self.arbre, [nom])
                 f.setFirstColumnSpanned(True)
-                f.setFlags(Qt.ItemIsEnabled)
+                f.setFlags(Qt.ItemFlag.ItemIsEnabled)
                 police = f.font(0)
                 police.setBold(True)
                 f.setFont(0, police)
@@ -185,7 +185,7 @@ class AjouterOption(QtWidgets.QDialog):
                 familles[nom] = f
             item = QtWidgets.QTreeWidgetItem(familles[nom],
                                              [o.nom, o.aide.split(". ")[0]])
-            item.setData(0, Qt.UserRole, o.nom)
+            item.setData(0, Qt.ItemDataRole.UserRole, o.nom)
         for f in familles.values():
             f.setExpanded(True)
         premier = self.arbre.topLevelItem(0)
@@ -195,12 +195,12 @@ class AjouterOption(QtWidgets.QDialog):
 
     def option(self):
         item = self.arbre.currentItem()
-        nom = item.data(0, Qt.UserRole) if item else None
+        nom = item.data(0, Qt.ItemDataRole.UserRole) if item else None
         return opt.par_nom(self.catalogue, nom) if nom else None
 
     def _montrer(self, *_):
         o = self.option()
-        self.boutons.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(
+        self.boutons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setEnabled(
             o is not None)
         self.valeur.clear()
         if o is None:
@@ -314,9 +314,9 @@ class NouveauProjet(QtWidgets.QDialog):
         self.plus.setVisible(onglet.niveau_therion() >= opt.COURANT)
 
         b = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        b.button(QtWidgets.QDialogButtonBox.Ok).setText("Créer le projet")
-        b.button(QtWidgets.QDialogButtonBox.Cancel).setText("Annuler")
+            QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        b.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText("Créer le projet")
+        b.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("Annuler")
         b.accepted.connect(self.creer)
         b.rejected.connect(self.reject)
         v.addWidget(b)
@@ -517,10 +517,10 @@ class DecalerLongueurs(QtWidgets.QDialog):
         self.apercu.setWordWrap(True)
         v.addWidget(self.apercu)
         b = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        self.ok = b.button(QtWidgets.QDialogButtonBox.Ok)
+            QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        self.ok = b.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
         self.ok.setText("Appliquer")
-        b.button(QtWidgets.QDialogButtonBox.Cancel).setText("Annuler")
+        b.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("Annuler")
         b.accepted.connect(self.appliquer)
         b.rejected.connect(self.reject)
         v.addWidget(b)
@@ -627,7 +627,7 @@ class TherionMixin:
         self.labThFichier.setWordWrap(True)
         v.addWidget(self.labThFichier)
 
-        coupe = QtWidgets.QSplitter(Qt.Vertical)
+        coupe = QtWidgets.QSplitter(Qt.Orientation.Vertical)
         v.addWidget(coupe, 1)
         self.tabThPages = QtWidgets.QTabWidget()
         coupe.addWidget(self.tabThPages)
@@ -662,8 +662,8 @@ class TherionMixin:
         self.treeThResultat.setHeaderLabels(["Résultat", "Où"])
         tete = self.treeThResultat.header()
         tete.setStretchLastSection(False)
-        tete.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
-        tete.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
+        tete.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        tete.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         self.treeThResultat.setWordWrap(True)
         self.treeThResultat.setToolTip(
             "Double-clic sur une erreur : ouvrir le fichier. Double-clic sur "
@@ -705,8 +705,8 @@ class TherionMixin:
         self.comboThSelect.setToolTip(
             "« select » : ce que contiennent les plans et les coupes. Vaut "
             "pour tous les exports à la fois.")
-        self.comboThSelect.setSizePolicy(QtWidgets.QSizePolicy.Expanding,
-                                         QtWidgets.QSizePolicy.Fixed)
+        self.comboThSelect.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding,
+                                         QtWidgets.QSizePolicy.Policy.Fixed)
         h.addWidget(self.comboThSelect, 1)
         v.addLayout(h)
         self.tableThExports = QtWidgets.QTableWidget(0, 6)
@@ -715,14 +715,14 @@ class TherionMixin:
              "Mise en page"])
         self.tableThExports.verticalHeader().setVisible(False)
         self.tableThExports.setSelectionBehavior(
-            QtWidgets.QAbstractItemView.SelectRows)
+            QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.tableThExports.setSelectionMode(
-            QtWidgets.QAbstractItemView.SingleSelection)
+            QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
         tete = self.tableThExports.horizontalHeader()
         for i, largeur in enumerate((26, 132, 112, 76, 0, 112)):
             if largeur:
                 self.tableThExports.setColumnWidth(i, largeur)
-        tete.setSectionResizeMode(4, QtWidgets.QHeaderView.Stretch)
+        tete.setSectionResizeMode(4, QtWidgets.QHeaderView.ResizeMode.Stretch)
         v.addWidget(self.tableThExports, 1)
         h = QtWidgets.QHBoxLayout()
         self.btnThAjouter = QtWidgets.QPushButton("Ajouter")
@@ -765,13 +765,13 @@ class TherionMixin:
             ["Option", "Valeur", "À quoi ça sert"])
         self.tableThLayout.verticalHeader().setVisible(False)
         self.tableThLayout.setSelectionBehavior(
-            QtWidgets.QAbstractItemView.SelectRows)
+            QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.tableThLayout.setSelectionMode(
-            QtWidgets.QAbstractItemView.SingleSelection)
+            QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
         self.tableThLayout.setColumnWidth(0, 130)
         self.tableThLayout.setColumnWidth(1, 200)
         self.tableThLayout.horizontalHeader().setSectionResizeMode(
-            2, QtWidgets.QHeaderView.Stretch)
+            2, QtWidgets.QHeaderView.ResizeMode.Stretch)
         v.addWidget(self.tableThLayout, 1)
         h = QtWidgets.QHBoxLayout()
         self.btnThReglage = QtWidgets.QPushButton("Ajouter une option…")
@@ -818,15 +818,15 @@ class TherionMixin:
         self.btnThNettoyer.clicked.connect(self._th_nettoyer)
         self.btnThLot.clicked.connect(self._th_lot)
         self.treeThDonnees.itemDoubleClicked.connect(
-            lambda i, _c: self._th_ouvrir_fichier(i.data(0, Qt.UserRole)))
+            lambda i, _c: self._th_ouvrir_fichier(i.data(0, Qt.ItemDataRole.UserRole)))
 
     def _th_page_texte(self):
         w = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(w)
         self.textTh = QtWidgets.QPlainTextEdit()
-        police = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont)
+        police = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont)
         self.textTh.setFont(police)
-        self.textTh.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
+        self.textTh.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
         v.addWidget(self.textTh, 1)
         h = QtWidgets.QHBoxLayout()
         self.btnThCommande = QtWidgets.QPushButton("Ajouter une commande…")
@@ -859,7 +859,7 @@ class TherionMixin:
         if couleur:
             item.setForeground(0, QtGui.QBrush(QtGui.QColor(couleur)))
         if donnee is not None:
-            item.setData(0, Qt.UserRole, donnee)
+            item.setData(0, Qt.ItemDataRole.UserRole, donnee)
         for e in enfants:
             sous = QtWidgets.QTreeWidgetItem(item, [e, ""])
             sous.setToolTip(0, e)
@@ -874,11 +874,11 @@ class TherionMixin:
             self, "Modifications non enregistrées",
             "Enregistrer les changements de « %s » ?"
             % os.path.basename(self._th_config.chemin),
-            QtWidgets.QMessageBox.Save | QtWidgets.QMessageBox.Discard
-            | QtWidgets.QMessageBox.Cancel)
-        if r == QtWidgets.QMessageBox.Save:
+            QtWidgets.QMessageBox.StandardButton.Save | QtWidgets.QMessageBox.StandardButton.Discard
+            | QtWidgets.QMessageBox.StandardButton.Cancel)
+        if r == QtWidgets.QMessageBox.StandardButton.Save:
             return self._th_enregistrer()
-        return r == QtWidgets.QMessageBox.Discard
+        return r == QtWidgets.QMessageBox.StandardButton.Discard
 
     def _th_choisir(self):
         if not self._th_abandonner():
@@ -916,9 +916,9 @@ class TherionMixin:
                 "Un autre programme a changé « %s » depuis son ouverture.\n\n"
                 "Écraser ces changements par les vôtres ?"
                 % os.path.basename(c.chemin),
-                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
-                QtWidgets.QMessageBox.No)
-            if r != QtWidgets.QMessageBox.Yes:
+                QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
+                QtWidgets.QMessageBox.StandardButton.No)
+            if r != QtWidgets.QMessageBox.StandardButton.Yes:
                 return False
             self._th_sauve = False
         try:
@@ -1057,7 +1057,7 @@ class TherionMixin:
             t.setCellWidget(i, 0, coche)
             nom = libelle_export(e)
             item = QtWidgets.QTableWidgetItem(nom)
-            item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             item.setToolTip(" ".join(m.texte for m in e.commande.mots))
             t.setItem(i, 1, item)
             formats = opt.EXPORTS.get(e.type, ("", (e.format,)))[1]
@@ -1080,7 +1080,7 @@ class TherionMixin:
             f = _liste(formats, e.format, editable=False)
             for k in range(f.count()):
                 f.setItemData(k, opt.FORMATS.get(f.itemText(k), ""),
-                              Qt.ToolTipRole)
+                              Qt.ItemDataRole.ToolTipRole)
             f.activated.connect(
                 lambda _n, i=i, w=f: self._th_changer_format(
                     i, w.currentText()))
@@ -1247,8 +1247,8 @@ class TherionMixin:
         t.setRowCount(len(lignes))
         for i, (o, cle, valeur) in enumerate(lignes):
             nom = QtWidgets.QTableWidgetItem(o.nom)
-            nom.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            nom.setData(Qt.UserRole, (cle, valeur is not None))
+            nom.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            nom.setData(Qt.ItemDataRole.UserRole, (cle, valeur is not None))
             if valeur is None:
                 nom.setForeground(QtGui.QBrush(QtGui.QColor("#888")))
             bulle = "%s %s\nPar défaut : %s" % (o.nom, o.syntaxe, o.defaut)
@@ -1278,7 +1278,7 @@ class TherionMixin:
             w.lineEdit().editingFinished.connect(changer)
             t.setCellWidget(i, 1, w)
             aide = QtWidgets.QTableWidgetItem(o.aide.split(". ")[0])
-            aide.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            aide.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             aide.setToolTip(o.aide)
             t.setItem(i, 2, aide)
 
@@ -1312,10 +1312,10 @@ class TherionMixin:
 
     def _th_retirer_reglage(self):
         item = self.tableThLayout.item(self.tableThLayout.currentRow(), 0)
-        if item is None or not item.data(Qt.UserRole)[1]:
+        if item is None or not item.data(Qt.ItemDataRole.UserRole)[1]:
             return
         self._th_modifier("retirer_reglage", self.comboThLayout.currentText(),
-                          tuple(item.data(Qt.UserRole)[0]))
+                          tuple(item.data(Qt.ItemDataRole.UserRole)[0]))
 
     # ── texte ───────────────────────────────────────────────────────
     def _th_texte_change(self):
@@ -1361,7 +1361,7 @@ class TherionMixin:
                 arbre, ["%s (%d)" % (titre, len(lignes))])
             for texte, chemin, manque in lignes:
                 i = QtWidgets.QTreeWidgetItem(g, [texte])
-                i.setData(0, Qt.UserRole, chemin)
+                i.setData(0, Qt.ItemDataRole.UserRole, chemin)
                 if manque:
                     i.setForeground(0, QtGui.QBrush(QtGui.QColor("#C62828")))
             g.setExpanded(ouvert)
@@ -1463,7 +1463,7 @@ class TherionMixin:
         except OSError as e:
             self._th_dire(str(e), genre="alerte")
         p = self._th_process = QtCore.QProcess(self)
-        p.setProcessChannelMode(QtCore.QProcess.MergedChannels)
+        p.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels)
         p.setWorkingDirectory(c.dossier)
         p.finished.connect(self._th_fini)
         p.errorOccurred.connect(self._th_echec)
@@ -1474,7 +1474,7 @@ class TherionMixin:
         self._th_actualiser(tableaux=False, texte=False)
 
     def _th_echec(self, erreur):
-        if erreur == QtCore.QProcess.FailedToStart:
+        if erreur == QtCore.QProcess.ProcessError.FailedToStart:
             self._th_dire("Therion n'a pas pu démarrer.", genre="erreur")
             retenir("executable", "")
             self._th_process = None
@@ -1488,7 +1488,7 @@ class TherionMixin:
             return
         texte = tc.decoder_sortie(bytes(p.readAll()))
         p.deleteLater()
-        if etat is not None and etat != QtCore.QProcess.NormalExit:
+        if etat is not None and etat != QtCore.QProcess.ExitStatus.NormalExit:
             self._th_dire("Compilation arrêtée.", genre="alerte")
         else:
             self._th_afficher_journal(texte, code == 0)
@@ -1533,7 +1533,7 @@ class TherionMixin:
                 s.setToolTip(0, "Relit les mesures et cherche, pour chaque "
                              "boucle, les visées sans dénivelé ou la visée "
                              "dont la correction ferait tomber l'erreur.")
-                s.setData(0, Qt.UserRole, ("causes", None))
+                s.setData(0, Qt.ItemDataRole.UserRole, ("causes", None))
                 g.setExpanded(True)
             for i, b in enumerate(j["boucles"]):
                 s = QtWidgets.QTreeWidgetItem(g, [
@@ -1541,7 +1541,7 @@ class TherionMixin:
                     % (b["absolue"], b["longueur"], b["relative"],
                        b["visees"]),
                     " · ".join(b["stations"][:6])])
-                s.setData(0, Qt.UserRole, ("boucles", i))
+                s.setData(0, Qt.ItemDataRole.UserRole, ("boucles", i))
         if reussi and not n:
             if self._th_config.exports_qgis():
                 self._th_dire("Étape suivante : Charger dans QGIS.")
@@ -1550,7 +1550,7 @@ class TherionMixin:
                               "Préparer pour QGIS, et compilez à nouveau.")
 
     def _th_ouvrir_erreur(self, item, _colonne=0):
-        donnee = item.data(0, Qt.UserRole)
+        donnee = item.data(0, Qt.ItemDataRole.UserRole)
         if not donnee:
             return
         genre, valeur = donnee
@@ -1590,7 +1590,7 @@ class TherionMixin:
         environnement = QtCore.QProcessEnvironment.systemEnvironment()
         environnement.insert("THERION", dossier)
         p.setProcessEnvironment(environnement)
-        p.setProcessChannelMode(QtCore.QProcess.MergedChannels)
+        p.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels)
         p.setWorkingDirectory(dossier)
         p.finished.connect(
             lambda *_: self._th_causes_lues(dossier, sortie, boucles))
@@ -1624,7 +1624,7 @@ class TherionMixin:
                 % (b["absolue"], abs(b["dz"]), b["stations"][0],
                    b["stations"][-1]), ""])
             s.setToolTip(0, " - ".join(b["stations"]))
-            s.setData(0, Qt.UserRole, ("boucles", i))
+            s.setData(0, Qt.ItemDataRole.UserRole, ("boucles", i))
             for texte in _dire_causes(liste) or [
                     "Rien de net : l'erreur est sans doute répartie."]:
                 e = QtWidgets.QTreeWidgetItem(s, [texte, ""])
@@ -1649,7 +1649,7 @@ class TherionMixin:
         self.treeThResultat.clear()
         attente = QtWidgets.QProgressDialog("", "Arrêter", 0, len(fichiers),
                                             self)
-        attente.setWindowModality(Qt.WindowModal)
+        attente.setWindowModality(Qt.WindowModality.WindowModal)
         attente.setMinimumDuration(0)
         reussis = 0
         for i, f in enumerate(fichiers):

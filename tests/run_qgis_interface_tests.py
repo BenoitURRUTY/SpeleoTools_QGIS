@@ -11,7 +11,7 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 W = tempfile.mkdtemp(prefix="speleo_ui_")
 shutil.copytree(os.path.dirname(ICI), os.path.join(W, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
-sys.path[:0] = [W, "/usr/share/qgis/python/plugins"]
+sys.path[:0] = [W, os.environ.get("QGIS_PLUGINS", "/usr/share/qgis/python/plugins")]
 from qgis.testing import start_app                            # noqa: E402
 app = start_app()
 import processing                                             # noqa: E402
@@ -50,7 +50,7 @@ def raster(nom, bandes=1):
 dlg = st.SpeleoToolsDialog(None, iface=get_iface())
 dlg.show()
 familles = [dlg.menuOutils.topLevelItem(i) for i in range(3)]
-contenu = {f.data(0, QtCore.Qt.UserRole + 1): [
+contenu = {f.data(0, QtCore.Qt.ItemDataRole.UserRole + 1): [
     f.child(i).text(0) for i in range(f.childCount())] for f in familles}
 assert contenu["Base"] == ["Traitement MNT", "Convertir une topo", "Import Therion",
                            "Topo ancienne"], contenu
@@ -74,13 +74,14 @@ dlg.ouvrir_page("tabCoupeGeol")
 assert familles[2].isExpanded()
 assert dlg.tabWidget.currentWidget() is dlg._ui_pages["tabCoupeGeol"]
 dlg._ui_clic(familles[1])
-dlg.resize(1010, 700)
+dlg.resize(790, 700)               # tient dans l'écran simulé
 dlg.close()
 autre = st.SpeleoToolsDialog(None, iface=get_iface())
 autre.show()
 assert autre.tabWidget.currentWidget() is autre._ui_pages["tabCoupeGeol"]
 assert autre.menuOutils.topLevelItem(1).isExpanded()
-assert (autre.width(), autre.height()) == (1010, 700)
+assert (autre.width(), autre.height()) == (790, 700), (
+    autre.width(), autre.height(), autre.screen().availableGeometry())
 autre.disconnect_project_signals()
 print("✔ dernier outil, familles ouvertes et taille de fenêtre retenus")
 
@@ -174,7 +175,7 @@ print("✔ les outils de traitement s'ouvrent déjà remplis")
 
 # ── thème sombre ────────────────────────────────────────────────────
 sombre = QtGui.QPalette()
-sombre.setColor(QtGui.QPalette.Window, QtGui.QColor("#2b2b2b"))
+sombre.setColor(QtGui.QPalette.ColorRole.Window, QtGui.QColor("#2b2b2b"))
 assert ui.couleurs(sombre)["sombre"] and not ui.couleurs(
     QtGui.QPalette(QtGui.QColor("#efefef")))["sombre"]
 assert not dlg.annoncer("essai")

@@ -29,7 +29,8 @@ shutil.copytree(PLUGIN, os.path.join(WORK, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
 sys.path.insert(0, WORK)
 sys.path.insert(0, HERE)
-sys.path.insert(0, "/usr/share/qgis/python/plugins")
+sys.path.insert(0, os.environ.get(
+    "QGIS_PLUGINS", "/usr/share/qgis/python/plugins"))
 
 from qgis.testing import start_app
 app = start_app()

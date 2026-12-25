@@ -201,9 +201,121 @@ def reprendre(T, Q, tw, th, den):
     return T, len(T) - n
 
 
-def ranger(T, th):
-    """Du nord au sud, puis d'ouest en est : l'ordre des pages."""
-    return sorted(T, key=lambda t: (-round(t[1] / (th * .55)), t[0]))
+def etaler(T, Q, tw, th, den):
+    """Écarte les planches qui se recouvrent sans besoin.
+
+    Le nombre minimal laisse souvent du jeu, que le découpage tasse entre deux
+    planches presque pareilles. On le répartit : chaque planche glisse vers
+    l'endroit où elle recouvre le moins les autres, en restant à peu près
+    centrée sur son dessin, et sans perdre un point.
+    """
+    n = len(T)
+    if n < 2:
+        return T
+    T = np.array(T, float)
+    # une galerie garde un peu de place autour d'elle
+    bord = min((BORD + 6) * den / 1000.0, tw / 8, th / 8)
+    maille = 4 * den / 1000.0
+    q = np.unique(np.round(Q / maille), axis=0) * maille
+    juste = BORD * den / 1000.0
+    larges = np.array([dans(t, q, tw, th, bord) for t in T])
+    # les points qui n'étaient déjà qu'au bord gardent la règle stricte
+    serres = ~larges.any(axis=0)
+
+    def voit(t):
+        m = dans(t, q, tw, th, bord)
+        if serres.any():
+            m[serres] = dans(t, q[serres], tw, th, juste)
+        return m
+    M = np.array([voit(t) for t in T])
+    compte = M.sum(axis=0)
+
+    def cout(k, t, m):
+        d = np.abs(T - t)
+        r = np.clip(1 - d[:, 0] / tw, 0, 1) * np.clip(1 - d[:, 1] / th, 0, 1)
+        r[k] = 0
+        p = q[m]
+        if not len(p):
+            return 1e9
+        e = ((p.min(0) + p.max(0)) / 2 - t - (tw / 2, th / 2)) / (tw, th)
+        # couper une galerie en travers, oui ; tout un réseau en long, non
+        coupe = (dans(t, q, tw, th, 0) & ~dans(t, q, tw, th, bord)).sum()
+        return (r ** 2).sum() + 2 * (e ** 2).sum() + .25 * coupe * maille / tw
+    C = [cout(k, T[k], M[k]) for k in range(n)]
+    for pas in (.24, .12, .05, .12, .05, .02):
+        for _ in range(6):
+            bouge = False
+            for k in range(n):
+                C[k] = cout(k, T[k], M[k])
+                seuls = M[k] & (compte == 1)
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    t = T[k] + (dx * pas * tw, dy * pas * th)
+                    m = voit(t)
+                    if (seuls & ~m).any():
+                        continue
+                    c = cout(k, t, m)
+                    if c < C[k] - 1e-4:
+                        compte += m.astype(int) - M[k].astype(int)
+                        T[k], M[k], C[k], bouge = t, m, c, True
+                        seuls = M[k] & (compte == 1)
+            if not bouge:
+                break
+    return _completer(T.tolist(), Q, tw, th, juste)
+
+
+def ranger(T, tw, th):
+    """L'ordre des pages : on tourne la page, on suit le réseau.
+
+    Un chemin court passe par toutes les planches, chacune à côté de la
+    précédente. Il part de l'ouest si le réseau est plus large que haut,
+    du nord sinon.
+    """
+    n = len(T)
+    if n < 3:
+        large = n < 2 or abs(T[0][0] - T[1][0]) / tw >= \
+            abs(T[0][1] - T[1][1]) / th
+        return sorted(T, key=lambda t: t[0] if large else -t[1])
+    P = np.array(T, float)
+    large = np.ptp(P[:, 0]) + tw >= np.ptp(P[:, 1]) + th
+    D = np.hypot((P[:, None, 0] - P[None, :, 0]) / tw,
+                 (P[:, None, 1] - P[None, :, 1]) / th)
+    depart = int(np.argmin(P[:, 0] if large else -P[:, 1]))
+    # au plus proche, puis on dénoue
+    ordre, reste = [depart], set(range(n)) - {depart}
+    while reste:
+        k = min(sorted(reste), key=lambda j: D[ordre[-1], j])
+        ordre.append(k)
+        reste.remove(k)
+    for _ in range(60):
+        gain = False
+        for i in range(1, n - 1):                    # retourner un morceau
+            o = np.array(ordre)
+            j = np.arange(i + 1, n)
+            apres = np.append(o[i + 2:], -1)
+            suite = np.where(apres >= 0, D[o[j], apres], 0.0)
+            neuf = D[o[i - 1], o[j]] + np.where(
+                apres >= 0, D[o[i], apres], 0.0)
+            g = D[o[i - 1], o[i]] + suite - neuf
+            k = int(g.argmax())
+            if g[k] > 1e-9:
+                ordre[i:j[k] + 1] = ordre[i:j[k] + 1][::-1]
+                gain = True
+        for i in range(1, n):                        # déplacer une planche
+            x = ordre[i]
+            a = ordre[i - 1]
+            b = ordre[i + 1] if i + 1 < n else None
+            ote = D[a, x] + (D[x, b] - D[a, b] if b is not None else 0)
+            r = ordre[:i] + ordre[i + 1:]
+            u = np.array(r)
+            met = D[u, x].copy()
+            met[:-1] += D[x, u[1:]] - D[u[:-1], u[1:]]
+            k = int(met.argmin())
+            if met[k] < ote - 1e-9:
+                ordre = r[:k + 1] + [x] + r[k + 1:]
+                gain = True
+        if not gain:
+            break
+    return [T[k] for k in ordre]
 
 
 def bandes(w, h, W, H, ecart=17.0, recouvrement=.04, maxi=4):

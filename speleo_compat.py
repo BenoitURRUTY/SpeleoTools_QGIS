@@ -42,6 +42,14 @@ def field(name, type_, length=0, precision=0):
     return QgsField(name, type_)
 
 
+def alignement(drapeaux):
+    """Pour `setTextAlignment` : Qt 5 veut un entier, Qt 6 les drapeaux."""
+    try:
+        return int(drapeaux)
+    except TypeError:
+        return drapeaux
+
+
 def nom_crs(crs):
     """Nom d'un système à montrer : son code, sinon sa description.
 

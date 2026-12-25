@@ -8,7 +8,7 @@ WORK = tempfile.mkdtemp(prefix="speleo_ta_")
 shutil.copytree(PLUGIN, os.path.join(WORK, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
 sys.path.insert(0, WORK)
-sys.path.insert(0, "/usr/share/qgis/python/plugins")
+sys.path.insert(0, os.environ.get("QGIS_PLUGINS", "/usr/share/qgis/python/plugins"))
 
 from qgis.testing import start_app
 from qgis.testing.mocked import get_iface
@@ -34,7 +34,7 @@ from SpeleoTools.speleo_tools import SpeleoToolsDialog
 # les boîtes de dialogue modales bloqueraient un test sans interface
 from qgis.PyQt import QtWidgets as _W
 for _m in ("information", "warning", "critical", "question"):
-    setattr(_W.QMessageBox, _m, staticmethod(lambda *a, **k: _W.QMessageBox.Ok))
+    setattr(_W.QMessageBox, _m, staticmethod(lambda *a, **k: _W.QMessageBox.StandardButton.Ok))
 
 iface = get_iface()
 dlg = SpeleoToolsDialog(None, iface=iface)
@@ -69,7 +69,7 @@ def click(role_layer_combo, pixels, button):
     tool = canvas.mapTool()
     assert tool is not None, "outil de clic non activé"
     for c, r in pixels:
-        tool._on_click(QgsPointXY(gt[0] + c * gt[1] + r * gt[2], gt[3] + c * gt[4] + r * gt[5]), Qt.LeftButton)
+        tool._on_click(QgsPointXY(gt[0] + c * gt[1] + r * gt[2], gt[3] + c * gt[4] + r * gt[5]), Qt.MouseButton.LeftButton)
 
 # --- ① plan -----------------------------------------------------------------
 dlg.editTaPlanPath.setText(plan_png)
@@ -85,7 +85,7 @@ fe = QgsFeature(ex.fields()); fe.setGeometry(QgsGeometry.fromWkt("PointZ (%f %f 
 fe["_SURVEY"] = "castor"; ex.dataProvider().addFeatures([fe]); QgsProject.instance().addMapLayer(ex)
 canvas.setExtent(ex.extent().buffered(50)); canvas.resize(800, 600); canvas.refresh()
 dlg.btnTaPickExisting.click()
-canvas.mapTool()._on_click(QgsPointXY(E[0] + 0.02, E[1] - 0.01), Qt.LeftButton)
+canvas.mapTool()._on_click(QgsPointXY(E[0] + 0.02, E[1] - 0.01), Qt.MouseButton.LeftButton)
 assert abs(dlg.spinTaEntryX.value() - E[0]) < 1e-6 and abs(dlg.spinTaEntryZ.value() - E[2]) < 1e-6
 assert dlg.editTaEntryName.text() == "0@castor", dlg.editTaEntryName.text()
 print("✔ rattachement station existante")
@@ -213,7 +213,7 @@ for nom, dx, dz in [("1", 0.4, 0.0), ("P", -0.3, 1.0), ("5", 0.0, -0.5)]:
 ref.dataProvider().addFeatures(rf)
 QgsProject.instance().addMapLayer(ref)
 dlg.populate_layers()
-idx = dlg.comboTaRefLayer.findData(ref.id(), Qt.UserRole)
+idx = dlg.comboTaRefLayer.findData(ref.id(), Qt.ItemDataRole.UserRole)
 assert idx >= 0
 dlg.comboTaRefLayer.setCurrentIndex(idx)
 stats = dlg._ta_compare_reference()

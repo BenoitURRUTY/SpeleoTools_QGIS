@@ -168,7 +168,7 @@ Les outils existants qui reconstruisent une polygonale 3D à partir d'un plan et
 
 ### Logiciels
 
-- **QGIS 3.22+** ([télécharger](https://qgis.org/)) — rien d'autre n'est indispensable :
+- **QGIS 3.22 ou plus récent, QGIS 4 compris** ([télécharger](https://qgis.org/)) — rien d'autre n'est indispensable :
   l'import Therion n'utilise plus geopandas ni pandas, seulement QGIS et GDAL.
 
 ### Selon les fonctions utilisées

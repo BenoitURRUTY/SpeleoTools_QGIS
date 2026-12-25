@@ -140,7 +140,7 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | `topo_ancienne_core.py` | calculs de la topo ancienne (sans QGIS, donc testables seuls) |
 | `topo_ancienne_tab.py` | onglet topo ancienne : clics, couches, sorties |
 | `speleo_provider.py` | algorithmes de la boîte à outils Processing |
-| `speleo_compat.py` | compatibilité QGIS 3 / QGIS 4 pour les types de champs |
+| `speleo_compat.py` | compatibilité QGIS 3 / QGIS 4 : types de champs, alignements |
 | `speleo_encoding.py` | détection de l'encodage des attributs d'un shapefile |
 | `tests/` | `pytest` hors QGIS, scripts de bout en bout dans QGIS, et de vrais exports Therion |
 

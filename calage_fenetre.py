@@ -101,21 +101,21 @@ class _Scan(QtWidgets.QGraphicsView):
         scene = QtWidgets.QGraphicsScene(self)
         i = scene.addPixmap(QtGui.QPixmap.fromImage(image))
         i.setScale(k)                    # la scène est en pixels d'origine
-        i.setTransformationMode(Qt.SmoothTransformation)
+        i.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
         self.cadre = QtCore.QRectF(0, 0, image.width() * k,
                                    image.height() * k)
         marge = .25 * max(self.cadre.width(), self.cadre.height())
         scene.setSceneRect(self.cadre.adjusted(-marge, -marge, marge, marge))
         self.setScene(scene)
         self.setBackgroundBrush(QtGui.QColor("#5b666d"))
-        self.setTransformationAnchor(self.AnchorUnderMouse)
-        self.setViewportUpdateMode(self.FullViewportUpdate)
-        self.setRenderHint(QtGui.QPainter.Antialiasing)
-        self.viewport().setCursor(Qt.CrossCursor)
+        self.setTransformationAnchor(self.ViewportAnchor.AnchorUnderMouse)
+        self.setViewportUpdateMode(self.ViewportUpdateMode.FullViewportUpdate)
+        self.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor)
         self._debut = self._pan = None
 
     def tout_voir(self):
-        self.fitInView(self.cadre, Qt.KeepAspectRatio)
+        self.fitInView(self.cadre, Qt.AspectRatioMode.KeepAspectRatio)
 
     def wheelEvent(self, e):
         z = 1.25 if e.angleDelta().y() > 0 else .8
@@ -132,8 +132,8 @@ class _Scan(QtWidgets.QGraphicsView):
         if self._pan is None:
             return
         if (e.pos() - self._debut).manhattanLength() > 5 or \
-                self.viewport().cursor().shape() == Qt.ClosedHandCursor:
-            self.viewport().setCursor(Qt.ClosedHandCursor)
+                self.viewport().cursor().shape() == Qt.CursorShape.ClosedHandCursor:
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
             d = e.pos() - self._pan
             self._pan = e.pos()
             for barre, pas in ((self.horizontalScrollBar(), d.x()),
@@ -141,10 +141,10 @@ class _Scan(QtWidgets.QGraphicsView):
                 barre.setValue(barre.value() - pas)
 
     def mouseReleaseEvent(self, e):
-        glisse = self.viewport().cursor().shape() == Qt.ClosedHandCursor
-        self.viewport().setCursor(Qt.CrossCursor)
+        glisse = self.viewport().cursor().shape() == Qt.CursorShape.ClosedHandCursor
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor)
         if self._debut is not None and not glisse and \
-                e.button() == Qt.LeftButton:
+                e.button() == Qt.MouseButton.LeftButton:
             p = self.mapToScene(e.pos())
             if self.cadre.contains(p):
                 self.clic.emit(p.x(), p.y())
@@ -155,7 +155,7 @@ class _Scan(QtWidgets.QGraphicsView):
         t = self.viewportTransform()
         p.save()
         p.resetTransform()
-        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         self.f.dessiner(p, np.array([[t.m11(), t.m22()], [t.dx(), t.dy()]]),
                         self.viewport().width(), self.viewport().height())
         p.restore()
@@ -183,7 +183,7 @@ class CalerScan(QtWidgets.QDialog):
     # ── fenêtre ─────────────────────────────────────────────────────
     def _construire(self, image, k):
         self.setWindowTitle("Caler : " + os.path.basename(self.source))
-        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMaximizeButtonHint)
         self.resize(1150, 760)
         h = QtWidgets.QHBoxLayout(self)
         self.vue = _Scan(image, k, self)
@@ -204,7 +204,7 @@ class CalerScan(QtWidgets.QDialog):
                                 "système du projet")
         self.editNom.returnPressed.connect(self.nommer)
         c = QtWidgets.QCompleter(self.reseau.noms, self)
-        c.setFilterMode(Qt.MatchStartsWith)
+        c.setFilterMode(Qt.MatchFlag.MatchStartsWith)
         c.setMaxVisibleItems(12)
         self.editNom.setCompleter(c)
         ligne.addWidget(self.editNom, 1)
@@ -214,10 +214,10 @@ class CalerScan(QtWidgets.QDialog):
         self.table = t = QtWidgets.QTableWidget(0, 2)
         t.setHorizontalHeaderLabels(["Station", "Écart"])
         t.horizontalHeader().setSectionResizeMode(
-            0, QtWidgets.QHeaderView.Stretch)
+            0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         t.verticalHeader().hide()
-        t.setEditTriggers(t.NoEditTriggers)
-        t.setSelectionBehavior(t.SelectRows)
+        t.setEditTriggers(t.EditTrigger.NoEditTriggers)
+        t.setSelectionBehavior(t.SelectionBehavior.SelectRows)
         t.itemSelectionChanged.connect(self.vue.viewport().update)
         t.itemDoubleClicked.connect(self._montrer_point)
         v.addWidget(t, 1)
@@ -225,7 +225,7 @@ class CalerScan(QtWidgets.QDialog):
         v.addWidget(self.btnRetirer)
         self.labBilan = QtWidgets.QLabel()
         self.labBilan.setWordWrap(True)
-        self.labBilan.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.labBilan.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self.labBilan)
         f = QtWidgets.QFormLayout()
         self.combo = QtWidgets.QComboBox()
@@ -420,14 +420,14 @@ class CalerScan(QtWidgets.QDialog):
             if self.chkNoms.isChecked() and self.reseau.noms:
                 self._noms(p, t, w, h, e)
             # le trait qui va du clic à la place calculée
-            p.setPen(QtGui.QPen(QtGui.QColor(VERT), 2 * e, Qt.DotLine))
+            p.setPen(QtGui.QPen(QtGui.QColor(VERT), 2 * e, Qt.PenStyle.DotLine))
             for s, x, y in self.points:
                 a = np.array((x, y)) * t[0] + t[1]
                 b = c.vers_image([self.reseau.position(s)])[0] * t[0] \
                     + t[1]
                 p.drawLine(QtCore.QLineF(*a, *b))
         choisis = {q.row() for q in self.table.selectedIndexes()}
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.BrushStyle.NoBrush)
         for i, (s, x, y) in enumerate(self.points):
             a = QtCore.QPointF(*(np.array((x, y)) * t[0] + t[1]))
             p.setPen(QtGui.QPen(QtGui.QColor(ROUGE if i == self.faux
@@ -477,7 +477,7 @@ class CalerScan(QtWidgets.QDialog):
         while os.path.normcase(os.path.normpath(sortie)) in prises:
             sortie = "%s_%d.tif" % (self.base, n)
             n += 1
-        QtWidgets.QApplication.setOverrideCursor(Qt.WaitCursor)
+        QtWidgets.QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             calage.placer(self.source, sortie, self.calage, self.reseau.epsg)
         except (OSError, RuntimeError) as e:
@@ -506,9 +506,9 @@ class CalerScan(QtWidgets.QDialog):
     def enregistrer(self):
         """Le scan avec la polygonale par-dessus, en PNG."""
         image, k = apercu(self.source, 8000)
-        image = image.convertToFormat(QtGui.QImage.Format_RGB32)
+        image = image.convertToFormat(QtGui.QImage.Format.Format_RGB32)
         p = QtGui.QPainter(image)
-        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         self.dessiner(p, np.array([[1 / k, 1 / k], [0, 0]]), image.width(),
                       image.height(), max(1.0, max(
                           image.width(), image.height()) / 1800.0))

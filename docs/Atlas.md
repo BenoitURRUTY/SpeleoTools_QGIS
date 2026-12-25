@@ -5,7 +5,7 @@ nav_order: 3.7
 
 # Atlas PDF
 
-Imprimer une cavité dessinée dans Therion : un **plan d'ensemble** et une **coupe développée**
+Imprimer une cavité dessinée dans Therion : un **plan d'ensemble** et une **coupe**
 sur une feuille, de A4 à A0, et un **atlas** A4 ou A3 à feuilleter, avec tableau d'assemblage, index des lieux et renvois
 d'une page à l'autre.
 
@@ -37,10 +37,10 @@ seul le cheminement est tracé.
 | Réglage | Effet |
 | --- | --- |
 | Feuille, échelle « Automatique » | le plan prend la plus petite feuille qui donne une échelle lisible ; l'atlas est au 1/200, 1/500 ou 1/750 selon la longueur du réseau |
-| Coupe développée | les dessins en `-projection extended`, avec les lignes d'altitude |
+| Coupe | les dessins en coupe développée (`-projection extended`) ou projetée (`[elevation 17]`), avec les lignes d'altitude. Si le projet a les deux, celle qui a le plus de dessins est prise ; après **Lire**, une liste permet de choisir l'autre |
 | Note | un texte libre, sous les auteurs du plan |
 | Jonctions ouvertes | une par ligne, `12@riviere ; 45@affluent ; écart 85 m` : un trait rouge entre deux stations qui devraient se rejoindre |
-| Garder les numéros de page | les galeries nouvelles vont sur des planches ajoutées à la fin. Décochez pour refaire le découpage |
+| Garder les numéros de planche | les galeries nouvelles vont sur des planches ajoutées à la fin. Décochez pour tout ranger et numéroter à neuf |
 | Couleur des galeries | une par réseau (ou par cavité), un dégradé selon l'altitude, ou une seule |
 | Police | celle de tous les textes ; elle est incluse dans le PDF |
 
@@ -51,6 +51,18 @@ Rien d'autre ne change dans le projet.
 ![Le plan d'ensemble](images/atlas_plan.png)
 
 ![La coupe développée](images/atlas_coupe.png)
+
+### L'ordre des planches
+
+La première planche porte le numéro 1. La couverture, le tableau d'assemblage, la légende et
+l'index qui la précèdent sont en i, ii, iii ; les petites cavités isolées, à la fin, en A, B. Le
+lecteur de PDF affiche ces mêmes numéros.
+
+Les planches suivent le réseau : chacune est à côté de la précédente. On part de l'ouest si le
+réseau est plus large que haut, du nord sinon. En marge, « pl. 4 » dit où continue la galerie.
+
+Les coupes sont imprimées à leur vraie place. Un décalage écrit dans une map
+(`MC-FT@FT [150 0 m] below`) n'est pas repris : deux galeries superposées en coupe le restent.
 
 ### Réseaux et cavités
 
@@ -71,7 +83,7 @@ donc par son `-title`.
 
 Leur texte se corrige dans les `.th2`. Un nom qui commence par `<bf>` est un nom de cavité : il
 passe avant les autres. Une cavité que personne n'a nommée sur le dessin l'est à son entrée.
-Un nom qui ne trouve pas de place est signalé dans le journal, avec sa page.
+Un nom qui ne trouve pas de place est signalé dans le journal, avec sa planche.
 
 ### Courants d'air et eau
 
@@ -87,7 +99,7 @@ importants : les symboles se toucheraient. La légende suit.
 
 - **Les chiffres** sont ceux de Therion. Une visée marquée `duplicate` n'est pas comptée ; un
   levé fait deux fois et non marqué l'est deux fois.
-- **Les auteurs** : un prénom écrit de deux façons donne deux personnes.
+- **Les auteurs** : un nom écrit de deux façons donne deux personnes.
 - **Les entrées** : le plan avec relief les situe sur le terrain. Pour une cavité sensible,
   choisissez « Aucun » relief.
 
@@ -116,7 +128,9 @@ superposées est relié par un point à la sienne.
 contient tous les points, avec une marge. C'est un problème de couverture : une première
 solution est construite de proche en proche, puis améliorée par programmation linéaire en
 nombres entiers (`scipy.optimize.milp`, une minute au plus). Sans SciPy 1.9, on garde la première
-solution, avec jusqu'à 40 % de pages en plus. Les petites cavités à l'écart sont
+solution, avec jusqu'à 40 % de planches en plus. Les planches sont ensuite écartées pour se
+recouvrir le moins possible sans couper le réseau en long, puis rangées par un chemin court qui
+passe par toutes. Les petites cavités à l'écart sont
 réunies à quatre par page.
 
 **Plan.** Un réseau long est coupé en deux à quatre bandes si l'échelle y gagne nettement. Des

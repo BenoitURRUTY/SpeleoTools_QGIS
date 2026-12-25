@@ -73,7 +73,7 @@ class LinePickerTool(QgsMapToolEmitPoint):
         self.canvasClicked.connect(self._on_click)
 
     def _on_click(self, point, button):
-        if button == Qt.RightButton:
+        if button == Qt.MouseButton.RightButton:
             self._cleanup()
             self.canvas.unsetMapTool(self)
             return
@@ -249,7 +249,7 @@ class EditeurInterfaces(QtWidgets.QDialog):
         outils.addStretch()
         outils.addWidget(self.btnCanevas)
 
-        split = QtWidgets.QSplitter(Qt.Vertical)
+        split = QtWidgets.QSplitter(Qt.Orientation.Vertical)
         haut = QtWidgets.QWidget()
         lh = QtWidgets.QVBoxLayout(haut)
         lh.setContentsMargins(0, 0, 0, 0)
@@ -305,8 +305,8 @@ class EditeurInterfaces(QtWidgets.QDialog):
             self._cellule(self.table, i, 8,
                           "" if ecart is None else "%+.0f" % ecart, editable=False)
             case = QtWidgets.QTableWidgetItem()
-            case.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
-            case.setCheckState(Qt.Checked if it.get("actif", True) else Qt.Unchecked)
+            case.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            case.setCheckState(Qt.CheckState.Checked if it.get("actif", True) else Qt.CheckState.Unchecked)
             self.table.setItem(i, 9, case)
         self.table.resizeColumnsToContents()
 
@@ -333,8 +333,8 @@ class EditeurInterfaces(QtWidgets.QDialog):
                                  else fa.get("sens", "droite"))
             self.table_f.setCellWidget(i, 7, combo)
             case = QtWidgets.QTableWidgetItem()
-            case.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
-            case.setCheckState(Qt.Checked if fa.get("actif", True) else Qt.Unchecked)
+            case.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            case.setCheckState(Qt.CheckState.Checked if fa.get("actif", True) else Qt.CheckState.Unchecked)
             self.table_f.setItem(i, 8, case)
             self._cellule(self.table_f, i, 9,
                           SOURCES.get(fa.get("source"), fa.get("source", "")),
@@ -387,8 +387,8 @@ class EditeurInterfaces(QtWidgets.QDialog):
             self._cellule(self.table_h, i, 2, "%.1f" % float(ch.get("z", 0.0)))
             self._cellule(self.table_h, i, 3, "%.1f" % float(ch.get("pendage_apparent", 0.0)))
             case = QtWidgets.QTableWidgetItem()
-            case.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
-            case.setCheckState(Qt.Checked if ch.get("actif", True) else Qt.Unchecked)
+            case.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            case.setCheckState(Qt.CheckState.Checked if ch.get("actif", True) else Qt.CheckState.Unchecked)
             self.table_h.setItem(i, 4, case)
         self.table_h.resizeColumnsToContents()
 
@@ -413,7 +413,7 @@ class EditeurInterfaces(QtWidgets.QDialog):
     def _cellule(table, ligne, col, texte, editable=True):
         item = QtWidgets.QTableWidgetItem(str(texte))
         if not editable:
-            item.setFlags(Qt.ItemIsEnabled)
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled)
             item.setForeground(QtGui.QBrush(QtGui.QColor("#555555")))
         table.setItem(ligne, col, item)
 
@@ -432,7 +432,7 @@ class EditeurInterfaces(QtWidgets.QDialog):
             if widget is not None:
                 it["methode"] = widget.currentText()
             case = self.table.item(i, 9)
-            it["actif"] = bool(case is None or case.checkState() == Qt.Checked)
+            it["actif"] = bool(case is None or case.checkState() == Qt.CheckState.Checked)
             # la table affiche les angles au dixième : une valeur relue
             # identique à l'affichage n'est pas une saisie de l'utilisateur
             if (abs(it["pendage"] - it.get("pendage_init", it["pendage"])) > 0.06 or
@@ -455,7 +455,7 @@ class EditeurInterfaces(QtWidgets.QDialog):
                 if choix != "automatique":
                     fa["sens"] = choix
             case = self.table_f.item(i, 8)
-            fa["actif"] = bool(case is None or case.checkState() == Qt.Checked)
+            fa["actif"] = bool(case is None or case.checkState() == Qt.CheckState.Checked)
 
         colonne = self.modele.get("colonne", [])
         for i, u in enumerate(colonne):
@@ -478,7 +478,7 @@ class EditeurInterfaces(QtWidgets.QDialog):
             ch["pendage_apparent"] = _nombre(self.table_h.item(i, 3),
                                              ch.get("pendage_apparent", 0.0))
             case = self.table_h.item(i, 4)
-            ch["actif"] = bool(case is None or case.checkState() == Qt.Checked)
+            ch["actif"] = bool(case is None or case.checkState() == Qt.CheckState.Checked)
 
     def appliquer(self, exporter=False):
         self.lire()
@@ -553,7 +553,7 @@ class EditeurInterfaces(QtWidgets.QDialog):
                 "colonne pour décrire un contact.")
             return
         dlg = ObservationDialog(modele, formations, self)
-        if dlg.exec_() != QtWidgets.QDialog.Accepted:
+        if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return
         observation = dlg.observation()
         modele["interfaces"].append(observation)
@@ -580,7 +580,7 @@ class EditeurInterfaces(QtWidgets.QDialog):
             self.apercu.dessiner(modele)
 
         fenetre = DessinFaille(self.modele, appliquer, self, depart=depart)
-        fenetre.exec_()
+        fenetre.exec()
         self.remplir()
         self.apercu.dessiner(self.modele)
 
@@ -610,7 +610,12 @@ class ApercuCoupe(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         try:
-            from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
+            try:                            # matplotlib >= 3.5, Qt 5 ou 6
+                from matplotlib.backends.backend_qtagg import (
+                    FigureCanvasQTAgg)
+            except ImportError:
+                from matplotlib.backends.backend_qt5agg import (
+                    FigureCanvasQTAgg)
             from matplotlib.figure import Figure
             self.figure = Figure(figsize=(8, 3.2), tight_layout=True)
             self.canvas = FigureCanvasQTAgg(self.figure)
@@ -745,7 +750,7 @@ class ObservationDialog(QtWidgets.QDialog):
         aide.setWordWrap(True)
 
         boutons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+            QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(aide)
         lay.addLayout(form)
@@ -2958,7 +2963,7 @@ class CoupeGeologiqueMixin:
             # il est libéré pendant l'écriture et corrompt la mémoire
             octets = QByteArray()
             tampon = QBuffer(octets)
-            tampon.open(QBuffer.WriteOnly)
+            tampon.open(QBuffer.OpenModeFlag.WriteOnly)
             pixmap.toImage().save(tampon, "PNG")
             tampon.close()
             return ("data:image/png;base64,"

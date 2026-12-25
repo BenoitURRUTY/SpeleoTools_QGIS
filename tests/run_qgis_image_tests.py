@@ -12,7 +12,8 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 W = tempfile.mkdtemp(prefix="speleo_image_")
 shutil.copytree(os.path.dirname(ICI), os.path.join(W, "SpeleoTools"),
                 ignore=shutil.ignore_patterns("__pycache__", "tests"))
-sys.path[:0] = [W, "/usr/share/qgis/python/plugins"]
+sys.path[:0] = [W, os.environ.get(
+    "QGIS_PLUGINS", "/usr/share/qgis/python/plugins")]
 
 from qgis.testing import start_app                              # noqa: E402
 from qgis.testing.mocked import get_iface                       # noqa: E402
@@ -163,7 +164,7 @@ def accepter(self):
     return 1
 
 
-ti.TournerImage.exec_ = accepter
+ti.TournerImage.exec = accepter
 for tour, taille in ((1, (200, 300)), (2, (300, 200))):
     dlg.btnTaTournerPlan.click()
     c = dlg._ta_layer("plan")

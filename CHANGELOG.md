@@ -1,5 +1,38 @@
 # Journal des versions
 
+## 1.14.2
+
+### Nouveau
+
+- **QGIS 4** : le plugin y fonctionne comme dans QGIS 3, avec la même archive. Toutes les suites de
+  tests passent dans QGIS 3.34 (Qt 5) et 4.4 (Qt 6).
+- Une suite de tests de plus ouvre les fenêtres et clique vraiment dedans.
+
+### Corrigé
+
+- **Épaisseur de roche** : l'enregistrement dans un GeoPackage qui n'existait pas encore échouait,
+  alors que le message annonçait un succès. Il marche, et un échec est maintenant dit.
+
+## 1.14.1
+
+### Corrigé
+
+- **Atlas PDF, coupe** : seules les coupes développées étaient imprimées. Un projet dessiné en
+  coupe projetée (`-projection [elevation 17]`) n'en montrait qu'un bout, ou rien. Le plugin
+  prend maintenant la coupe qui a le plus de dessins ; s'il y en a deux sortes, on choisit.
+- **Atlas PDF, planches** :
+  - elles sont numérotées à partir de 1 ; la couverture, la légende et l'index sont en i, ii, iii,
+    les petites cavités en A, B. Le lecteur de PDF affiche les mêmes numéros ;
+  - elles se suivent le long du réseau, au lieu d'aller du nord au sud ;
+  - deux planches voisines ne montrent plus presque la même chose ;
+  - le renvoi en marge est du côté où la galerie sort.
+- Un atlas fait avec une version plus ancienne est donc rangé à neuf la première fois.
+- **Tableau d'assemblage** : une carte par secteur quand les cavités sont éloignées, et les
+  numéros dans le coin des planches.
+- **Coupe** : l'altitude est un dégradé continu, les lignes d'altitude sont plus discrètes, les
+  noms plus gros sur les grandes feuilles.
+- **Auteurs** : un nom écrit avec une espace de trop ne compte plus deux fois.
+
 ## 1.14
 
 Une version pour simplifier : 13 pages au lieu de 14, et moins de choses sur chacune.
