@@ -27,6 +27,7 @@ from .therion_tab import TherionMixin
 from .conversion_tab import ConversionMixin
 from .reseau_tab import ReseauMixin
 from .atlas_tab import AtlasMixin
+from .controle_tab import ControleMixin
 from .speleo_provider import SpeleoToolsProvider
 from .interface import InterfaceMixin, meilleur_mnt, peut_etre_mnt
 
@@ -39,7 +40,7 @@ FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), 'speleo_d
 
 class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
                         ConversionMixin, ReseauMixin, AtlasMixin,
-                        InterfaceMixin,
+                        ControleMixin, InterfaceMixin,
                         QtWidgets.QDialog, FORM_CLASS):
     def __init__(self, parent=None, iface=None):
         super(SpeleoToolsDialog, self).__init__(parent)
@@ -93,10 +94,12 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         self._th_init()
         # Page Convertir une topo
         self._cv_init()
-        # Pages Réunir des topos et Mettre à jour un projet
+        # Page Réunir ou compléter
         self._rs_init()
         # Page Atlas PDF
         self._at_init()
+        # Page Contrôler un projet
+        self._ct_init()
 
         # Message d’état initial
         self.textLog.setPlainText("SpeleoTools prêt à l'emploi.\n")
@@ -113,6 +116,7 @@ class SpeleoToolsDialog(TopoAncienneMixin, CoupeGeologiqueMixin, TherionMixin,
         Stocke l'ID de la couche comme userData pour éviter les collisions de noms."""
         combos_mnt = [self.comboDEM, self.comboProspectDEM, self.comboCgDEM]
         self._at_mnts()
+        self._ct_mnts()
         combos_raster = [self.comboTaPlanLayer, self.comboTaCoupeLayer,
                          self.comboCgRaster]
         combos_vector = [self.comboCave]

@@ -54,9 +54,10 @@ contenu = {f.data(0, QtCore.Qt.UserRole + 1): [
     f.child(i).text(0) for i in range(f.childCount())] for f in familles}
 assert contenu["Base"] == ["Traitement MNT", "Convertir une topo", "Import Therion",
                            "Topo ancienne"], contenu
-assert contenu["Avancé"] == ["Therion dans QGIS", "Atlas PDF",
-                             "Réunir des topos",
-                             "Mettre à jour un projet", "Coupe de cavité",
+assert contenu["Avancé"] == ["Therion dans QGIS",
+                             "Contrôler un projet", "Atlas PDF",
+                             "Réunir ou compléter",
+                             "Coupe de cavité",
                              "Épaisseur de roche"]
 assert contenu["En développement"] == [
     "Prospection sur MNT", "Prospection sur LiDAR", "Coupe géologique"]
@@ -87,10 +88,13 @@ print("✔ dernier outil, familles ouvertes et taille de fenêtre retenus")
 dlg.show()
 for page, (boutons, _barre, _journal) in dlg._PIEDS.items():
     dlg.ouvrir_page(page)
+    if page == "tabTopoAncienne":
+        assert not dlg.btnTaRun.isVisible()     # la question d'abord
+        dlg.radiosTa["dessin"].setChecked(True)
     app.processEvents()
     assert any(getattr(dlg, b).isVisible() for b in boutons), page
     champs = dlg._ui_pages[page].findChildren(QtWidgets.QComboBox) or \
-        page in ("tabReunir", "tabMiseAJour") and dlg._ui_pages[
+        page == "tabReunir" and dlg._ui_pages[
             page].findChildren(QtWidgets.QLineEdit)
     assert page.startswith("outil:") or champs or page == "tabTherion", page
 print("✔ chaque outil garde son bouton d'action, toujours visible en bas")
@@ -122,9 +126,18 @@ assert not dlg.spinSvfRadius.isVisible()
 dlg.ouvrir_page("tabTherion")
 assert not dlg.grpTherionStyles.isVisible() and dlg.editStyleAreas2D.text()
 dlg.ouvrir_page("tabTopoAncienne")
-assert not dlg.grpTaPlan2Pts.isVisible() and dlg.grpTaPlanNorth.isVisible()
-dlg.radioTaPlan2Pts.setChecked(True)
-assert dlg.grpTaPlan2Pts.isVisible() and not dlg.grpTaPlanNorth.isVisible()
+assert dlg.grpTaPlanNorth.isVisible()
+dlg.radioTaPlanPoints.setChecked(True)
+assert not dlg.grpTaPlanNorth.isVisible()
+dlg.radiosTa["carnet"].setChecked(True)
+assert not dlg.grpTaPlan.isVisible() and not dlg.piedTopoAncienne.isVisible()
+dlg.ouvrir_page("tabReunir")
+assert dlg.btnRunReunir.isVisible() and not dlg.btnRunMiseAJour.isVisible()
+dlg.radioRuCompleter.setChecked(True)
+assert dlg.editMjProjet.isVisible() and not dlg.tableRu.isVisible()
+assert dlg.btnRunMiseAJour.isVisible() and not dlg.btnRunReunir.isVisible()
+dlg.ouvrir_page("tabControle")
+assert not dlg.chkCtSaisie.isVisible() and not dlg.btnCtChiffres.isVisible()
 print("✔ images conseillées déjà cochées, réglages rares repliés, seule la "
       "méthode de calage choisie s'affiche")
 

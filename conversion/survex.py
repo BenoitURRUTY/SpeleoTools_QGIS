@@ -13,7 +13,7 @@ from .modele import (Cavite, ErreurFormat, Releve, Seance, Visee,
 
 UNITES = {"metres": 1.0, "meters": 1.0, "metric": 1.0, "feet": 0.3048,
           "yards": 0.9144, "degs": 1.0, "degrees": 1.0, "grads": 0.9,
-          "mils": 0.05625, "minutes": 1 / 60.0}
+          "mils": 0.9, "minutes": 1 / 60.0}
 GRANDEURS = {"tape": "tape", "length": "tape", "compass": "compass",
              "bearing": "compass", "clino": "clino", "gradient": "clino",
              "backtape": "backtape", "backlength": "backtape",

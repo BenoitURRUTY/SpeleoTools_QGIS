@@ -27,7 +27,7 @@ MUETTES = {"encoding", "explo-date", "explo-team", "grade", "infer", "mark",
 UNITES.update({"meter": 1.0, "metre": 1.0, "m": 1.0, "cm": 0.01,
                "centimeters": 0.01, "centimetres": 0.01, "foot": 0.3048,
                "ft": 0.3048, "inches": 0.0254, "yard": 0.9144,
-               "degree": 1.0, "deg": 1.0, "grad": 0.9, "mil": 0.05625,
+               "degree": 1.0, "deg": 1.0, "grad": 0.9, "mil": 0.9,
                "minute": 1 / 60.0, "min": 1 / 60.0, "percentage": "percent",
                "percent": "percent"})
 

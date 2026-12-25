@@ -26,6 +26,8 @@ TRAVAIL = os.path.join("Outputs", "atlas_donnees")
 class ErreurAtlas(Exception):
     """Un problème à dire tel quel à l'utilisateur."""
 
+    claire = True
+
 
 # ── l'export ────────────────────────────────────────────────────────────
 
@@ -39,8 +41,9 @@ def systeme(config):
     return "EPSG:2154" if cs.lower() in ("long-lat", "lat-long") else cs
 
 
-def ecrire_thconfig(config, selection=True):
-    """Écrit le thconfig de l'export et rend son chemin."""
+def ecrire_thconfig(config, selection=True, coupe=False):
+    """Écrit le thconfig de l'export et rend son chemin. `coupe` : la coupe
+    développée seule, à part, pour qu'elle n'empêche jamais le plan."""
     travail = os.path.join(config.dossier, TRAVAIL)
     os.makedirs(travail, exist_ok=True)
     lignes = ["encoding utf-8",
@@ -60,18 +63,20 @@ def ecrire_thconfig(config, selection=True):
                 m.texte for m in c.mots[1:]]))
     # sans les parois 3D, inutiles ici : sur 40 km de galeries, Therion y passe
     # une minute au lieu d'une seconde, et peut planter avant d'avoir fini
-    lignes += ["export database -encoding utf-8 -o base.sql",
+    lignes += ["export map -projection extended -fmt esri -o coupe"] \
+        if coupe else ["export database -encoding utf-8 -o base.sql",
                "export map -projection plan -fmt esri -o plan",
                "export model -fmt esri -disable walls -o modele"]
-    chemin = os.path.join(travail, "atlas.thconfig")
+    chemin = os.path.join(travail, "coupe.thconfig" if coupe
+                          else "atlas.thconfig")
     with open(chemin, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lignes) + "\n")
     return chemin
 
 
-def _a_jour(config, travail):
+def _a_jour(config, travail, nom="fait.json"):
     """L'export précédent est-il plus récent que toutes les sources ?"""
-    temoin = os.path.join(travail, "fait.json")
+    temoin = os.path.join(travail, nom)
     try:
         with open(temoin, encoding="utf-8") as f:
             if json.load(f)["thconfig"] != config.texte:
@@ -117,8 +122,26 @@ def exporter(config, executable, dire=lambda _t: None, forcer=False,
     return travail
 
 
-def _a_un_plan(travail):
-    f = os.path.join(travail, "plan", "outline2d.shp")
+def exporter_coupe(config, executable, dire=lambda _t: None, delai=1800):
+    """Exporte la coupe développée, après `exporter`. Rend True s'il y en a
+    une de dessinée."""
+    travail = os.path.join(config.dossier, TRAVAIL)
+    if not _a_jour(config, travail, "coupe.json"):
+        dire("Therion déroule la coupe…")
+        for selection in (True, False):
+            shutil.rmtree(os.path.join(travail, "coupe"), ignore_errors=True)
+            tc.compiler(ecrire_thconfig(config, selection, True), executable,
+                        delai)
+            if _a_un_plan(travail, "coupe"):
+                break
+        with open(os.path.join(travail, "coupe.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump(dict(thconfig=config.texte), f)
+    return _a_un_plan(travail, "coupe")
+
+
+def _a_un_plan(travail, dossier="plan"):
+    f = os.path.join(travail, dossier, "outline2d.shp")
     return os.path.isfile(f) and os.path.getsize(f) > 100
 
 
@@ -170,25 +193,29 @@ def lire_base(chemin):
 _SCRAP = re.compile(r"^[ \t]*scrap[ \t]+(\S+)(.*?)^[ \t]*endscrap", re.M | re.S)
 _POINT = re.compile(r"^[ \t]*point[ \t]+(\S+)[ \t]+(\S+)[ \t]+([\w:-]+)(.*)$",
                     re.M)
+_TAILLE = re.compile(r"-scale[ \t]+(xs|s|m|l|xl)\b")
 _VALEUR = re.compile(r"-(?:value|val)[ \t]+(\[[^\]]*\]|\"[^\"]*\"|\S+)")
 
 
 #: Les points dont le nombre se lit dans le dessin.
 A_VALEUR = ("height", "altitude", "passage-height")
+#: Ceux dont la taille veut dire quelque chose : l'intensité.
+A_TAILLE = ("air-draught", "water-flow")
 
 
 def valeurs_th2(fichiers):
-    """`{scrap: [[(type, x, y, valeur)]]}` : cotes et hauteurs des dessins."""
+    """`{scrap: [[(type, x, y, valeur, taille)]]}` : ce que l'export oublie."""
     sortie = collections.defaultdict(list)
     for f in fichiers:
         texte = tc.lire_texte(f)[0].replace("\\\n", " ")
         for m in _SCRAP.finditer(texte):
             L = []
             for x, y, t, reste in _POINT.findall(m[2]):
-                v = _VALEUR.search(reste)
+                v, k = _VALEUR.search(reste), _TAILLE.search(reste)
                 try:
                     L.append((t.split(":")[0], float(x), float(y),
-                              v[1].strip('[]"').strip() if v else ""))
+                              v[1].strip('[]"').strip() if v else "",
+                              k[1] if k else "m"))
                 except ValueError:
                     pass
             sortie[m[1]].append(L)
@@ -211,7 +238,8 @@ def attacher_valeurs(points, dessins):
     Therion exporte les points dans l'ordre inverse du .th2. On essaie les deux
     sens, et l'on garde celui où les positions se superposent.
     """
-    if not any(p["type"] in A_VALEUR for p in points):
+    perdu = any(p["type"] in A_VALEUR for p in points)
+    if not perdu and not any(p["type"] in A_TAILLE for p in points):
         return True
     types = [p["type"] for p in points]
     P = [p["xy"] for p in points]
@@ -224,10 +252,12 @@ def attacher_valeurs(points, dessins):
                     0 if sens < 0 else 1)
                 choix.append((e, Q))
     if not choix:
-        return False
+        return not perdu
     for p, q in zip(points, min(choix, key=lambda c: c[0])[1]):
         if p["type"] in A_VALEUR:
             p["valeur"] = q[3]
+        elif p["type"] in A_TAILLE and len(q) > 4:
+            p["taille"] = q[4]
     return True
 
 
@@ -252,11 +282,15 @@ class Carte:
         self.titre, self.auteurs = "", ""
         self.longueur = self.zmin = self.zmax = 0.0
         self.epsg = None
+        self.seule = False                # une cavité, levée en morceaux
+        self.coupe = False                # abscisse déroulée, y = altitude
         self.avertissements = []
 
     # -- à quoi appartient un survey --
     def cle(self, survey):
         """Clé de la cavité d'un survey (chemin du plus haut au plus bas)."""
+        if self.seule:
+            return self.racine
         n = len(self.racine) + (2 if self.groupes else 1)
         return tuple(survey[:n])
 
@@ -280,7 +314,57 @@ def _chemin(survey):
 def lire(travail, config=None):
     """Lit un dossier d'export et rend une `Carte`."""
     c = Carte()
-    plan = os.path.join(travail, "plan")
+    _dessins(c, os.path.join(travail, "plan"), config)
+    if config is not None:
+        c.epsg = tc.code_epsg(systeme(config))
+    for a, parts in shp.lire(os.path.join(travail, "modele", "shots3d.shp")):
+        if a.get("_SPLAY") or a.get("_SURFACE") or not parts:
+            continue
+        p = parts[0]
+        c.visees.append((tuple(p[0]), tuple(p[-1]), _chemin(a["_SURVEY"]),
+                         bool(a.get("_DUPLICATE"))))
+    if not c.visees:
+        raise ErreurAtlas("Ce projet n'a aucune visée.")
+    _organiser(c, lire_base(os.path.join(travail, "base.sql")))
+    return c
+
+
+def lire_coupe(travail, config, plan):
+    """La coupe développée, avec les chiffres et les noms du plan."""
+    c = Carte()
+    stations = _dessins(c, os.path.join(travail, "coupe"), config)
+    # Therion décale parfois toutes les altitudes d'une constante : les
+    # stations du dessin disent laquelle
+    Z = {(a["_NAME"], a["_SURVEY"]): parts[0][0][2] for a, parts in shp.lire(
+        os.path.join(travail, "modele", "stations3d.shp"),
+        textes=("_NAME", "_SURVEY")) if parts}
+    e = sorted(y - Z[k] for k, y in stations if k in Z)
+    dz = e[len(e) // 2] if e else 0.0
+    if abs(dz) > .5:
+        for s in c.scraps.values():
+            s["anneaux"] = [a - (0, dz) for a in s["anneaux"]]
+            if s["anneaux"]:
+                b = s["boite"]
+                s["boite"] = (b[0], b[1] - dz, b[2], b[3] - dz)
+        for L in c.lignes.values():
+            for l in L:
+                l["p"] = l["p"] - (0, dz)
+        for L in c.aires.values():
+            for a in L:
+                a["anneaux"] = [q - (0, dz) for q in a["anneaux"]]
+        for L in c.points.values():
+            for p in L:
+                p["xy"] = (p["xy"][0], p["xy"][1] - dz)
+    for k in ("groupes", "cavites", "racine", "titre", "auteurs", "longueur",
+              "zmin", "zmax", "epsg", "seule"):
+        setattr(c, k, getattr(plan, k))
+    c.coupe = True
+    return c
+
+
+def _dessins(c, plan, config):
+    """Remplit `c` depuis un export en plan ou en coupe. Rend les stations du
+    dessin : [((nom, survey), y)]."""
     for a, parts in shp.lire(os.path.join(plan, "outline2d.shp")):
         anneaux = [p[:, :2] for p in parts if len(p) > 3]
         q = dict(nom=a.get("_NAME") or "", survey=_chemin(a.get("_SURVEY")),
@@ -301,17 +385,22 @@ def lire(travail, config=None):
         c.aires[int(a["_SCRAP_ID"])].append(dict(
             type=a["_TYPE"], anneaux=[p[:, :2] for p in parts if len(p) > 2]))
     tous = collections.defaultdict(list)
-    for a, parts in shp.lire(os.path.join(plan, "points2d.shp")):
+    stations = []
+    for a, parts in shp.lire(os.path.join(plan, "points2d.shp"),
+                             textes=("_STNAME", "_STSURVEY")):
+        if a["_TYPE"] == "station":
+            stations.append(((a.get("_STNAME"), a.get("_STSURVEY")),
+                             parts[0][0][1]))
         r = a.get("_TYPEFCR")
         tous[int(a["_SCRAP_ID"])].append(dict(
             type=a["_TYPE"], genre=a.get("_SUBTYPE") or "",
             texte=a.get("_TEXT") or "", xy=tuple(parts[0][0][:2]), valeur="",
+            taille="m",
             cap=(-r) % 360.0 if r is not None else 0.0))
     fichiers = []
     if config is not None:
         fichiers = [f for f, existe in tc.explorer(config.chemin)["fichiers"]
                     if existe and f.lower().endswith(".th2")]
-        c.epsg = tc.code_epsg(systeme(config))
     dessins = valeurs_th2(fichiers) if tous else {}
     perdus = 0
     for i, L in tous.items():
@@ -323,44 +412,52 @@ def lire(travail, config=None):
         c.avertissements.append(
             "%d dessin(s) dont les hauteurs de puits et les cotes n'ont pas "
             "pu être relues : elles ne sont pas imprimées." % perdus)
-    for a, parts in shp.lire(os.path.join(travail, "modele", "shots3d.shp")):
-        if a.get("_SPLAY") or a.get("_SURFACE") or not parts:
-            continue
-        p = parts[0]
-        c.visees.append((tuple(p[0]), tuple(p[-1]), _chemin(a["_SURVEY"]),
-                         bool(a.get("_DUPLICATE"))))
-    if not c.visees:
-        raise ErreurAtlas("Ce projet n'a aucune visée.")
-    _organiser(c, lire_base(os.path.join(travail, "base.sql")))
-    return c
+    return stations
 
 
-def _organiser(c, base):
-    """Trouve les cavités et les réseaux, leurs titres et leurs chiffres."""
-    chemins = {v[2] for v in c.visees} | {
-        s["survey"] for s in c.scraps.values() if s["survey"]}
+def propre(titre):
+    """Un titre de survey, tel qu'on l'imprime."""
+    return re.sub(r"\s+", " ", titre.replace("_", " ").replace(
+        "'", "\u2019")).strip()
+
+
+def etages(chemins, titres):
+    """`(racine, réseaux)` : le survey commun, et l'étage des réseaux s'il y
+    en a un. Les chemins vont du plus haut au plus bas.
+
+    Un étage de réseaux : deux à huit branches, dont au moins deux titrées qui
+    ont chacune plusieurs cavités titrées. Sinon les branches sont les
+    cavités.
+    """
     racine = list(min(chemins, key=len))
     while racine and any(p[:len(racine)] != tuple(racine) for p in chemins):
         racine.pop()
-    titres = {_chemin(n): t for n, t in base["titres"].items()}
 
     def enfants(p):
         return sorted({q[:len(p) + 1] for q in chemins
                        if len(q) > len(p) and q[:len(p)] == p})
     racine = tuple(racine)
     niveau = enfants(racine)
-    # un étage de réseaux : au moins deux branches titrées qui ont chacune
-    # plusieurs cavités titrées
     branches = [e for e in niveau if titres.get(e) and sum(
         bool(titres.get(f)) for f in enfants(e)) > 1]
-    c.racine = racine
-    if len(branches) > 1:
-        c.groupes = niveau
+    return racine, niveau if len(branches) > 1 and len(niveau) <= 8 else []
+
+
+def _organiser(c, base):
+    """Trouve les cavités et les réseaux, leurs titres et leurs chiffres."""
+    chemins = {v[2] for v in c.visees} | {
+        s["survey"] for s in c.scraps.values() if s["survey"]}
+    titres = {_chemin(n): t for n, t in base["titres"].items()}
+    c.racine, reseaux = etages(chemins, titres)
+    c.groupes = reseaux
+    # des dessins qui sont tous à la racine : ses branches ne sont que des
+    # levés d'une même cavité
+    D = [s["survey"] == c.racine for s in c.scraps.values() if s["anneaux"]]
+    if D and sum(D) > .7 * len(D):
+        c.seule, c.groupes = True, []
 
     def nom(p):
-        t = titres.get(p) or (p[-1] if p else "")
-        return re.sub(r"\s+", " ", t.replace("_", " ").replace(
-            "'", "\u2019")).strip()
+        return propre(titres.get(p) or (p[-1] if p else ""))
     L = collections.defaultdict(float)
     for n, l in base["longueurs"].items():
         L[c.cle(_chemin(n))] += l or 0.0
@@ -383,7 +480,7 @@ def _organiser(c, base):
     # du plus haut au plus bas, comme on les traverse
     c.groupes = sorted((g for g in c.groupes if g[2]), key=lambda g: -max(
         max(Z.get(k) or [0.0]) for k in g[2]))
-    c.titre = nom(racine) if racine else ""
+    c.titre = nom(c.racine) if c.racine else ""
     c.longueur = sum(q["longueur"] for q in c.cavites.values())
     z = [x for v in Z.values() for x in v]
     c.zmin, c.zmax = min(z), max(z)

@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""SpeleoTools — pages « Réunir des topos » et « Mettre à jour un projet ».
+"""SpeleoTools — page « Réunir ou compléter ».
+
+Deux travaux voisins, une question en haut : faire un projet de plusieurs relevés,
+ou ajouter un relevé récent à un projet qui existe.
 
 Le travail est dans `conversion/reseau.py`. Ici : choisir les fichiers, voir ce
 qui est commun ou contradictoire avant d'écrire, puis ouvrir le résultat.
@@ -32,7 +35,9 @@ class _Tache(QtCore.QThread):
         except (cv.ErreurFormat, OSError) as e:
             self.erreur = str(e)
         except Exception as e:
-            self.erreur = "%s : %s" % (type(e).__name__, e)
+            # une erreur prévue porte son message ; les autres disent leur nom
+            self.erreur = str(e) if getattr(e, "claire", False) else \
+                "%s : %s" % (type(e).__name__, e)
 
 
 def _ouvrir(chemin, dessins):
@@ -70,6 +75,19 @@ def _aide(texte):
     return q
 
 
+def _ligne(*quoi):
+    """Côte à côte ; les champs prennent la place, sinon elle reste à droite."""
+    h = QtWidgets.QHBoxLayout()
+    champs = False
+    for w in quoi:
+        champ = isinstance(w, QtWidgets.QLineEdit)
+        champs |= champ
+        h.addWidget(w, int(champ))
+    if not champs:
+        h.addStretch(1)
+    return h
+
+
 def _texte():
     q = QtWidgets.QLabel()
     q.setWordWrap(True)
@@ -78,14 +96,43 @@ def _texte():
 
 
 class ReseauMixin:
-    """Ajoute les deux pages."""
+    """Ajoute la page « Réunir ou compléter »."""
 
     def _rs_init(self):
         self._rs_travail = None
         self._ru_fichiers, self._ru_resultat = [], None
         self._mj_synthese, self._mj_resultat = None, None
+        page = self.tabReunir = QtWidgets.QWidget()
+        page.setObjectName("tabReunir")
+        v = QtWidgets.QVBoxLayout(page)
+        g, d = _groupe("Que voulez-vous faire ?")
+        self.radioRuReunir = QtWidgets.QRadioButton(
+            "Réunir plusieurs relevés dans un nouveau projet")
+        self.radioRuCompleter = QtWidgets.QRadioButton(
+            "Compléter un projet Therion avec un relevé plus récent")
+        for b in (self.radioRuReunir, self.radioRuCompleter):
+            d.addWidget(b)
+        v.addWidget(g)
+        # un seul journal, une seule barre : un travail à la fois
+        self.progressReunir = QtWidgets.QProgressBar()
+        self.textLogReunir = QtWidgets.QTextEdit()
         self._ru_page()
         self._mj_page()
+        for p in (self.panneauReunir, self.panneauCompleter):
+            p.layout().setContentsMargins(0, 0, 0, 0)
+            v.addWidget(p)
+        self.radioRuCompleter.toggled.connect(self._ru_montrer)
+        (self.radioRuCompleter if reglage("reunir", "") == "completer"
+         else self.radioRuReunir).setChecked(True)
+        self._ru_montrer()
+
+    def _ru_montrer(self, *_):
+        completer = self.radioRuCompleter.isChecked()
+        self.panneauReunir.setVisible(not completer)
+        self.btnRunReunir.setVisible(not completer)
+        self.panneauCompleter.setVisible(completer)
+        self.btnRunMiseAJour.setVisible(completer)
+        retenir("reunir", "completer" if completer else "reunir")
 
     def _rs_lancer(self, fonction, fini, boutons, journal, barre):
         """Lance une tâche ; `fini(resultat)` seulement si elle aboutit."""
@@ -139,8 +186,7 @@ class ReseauMixin:
 
     # ── Réunir des topos ────────────────────────────────────────────
     def _ru_page(self):
-        page = self.tabReunir = QtWidgets.QWidget()
-        page.setObjectName("tabReunir")
+        page = self.panneauReunir = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(page)
         g, d = _groupe("Les relevés, du plus sûr au moins sûr")
         d.addWidget(_aide(
@@ -225,8 +271,6 @@ class ReseauMixin:
         self.grpRuSuite.hide()
         self.btnRunReunir = QtWidgets.QPushButton("Réunir")
         self.btnRunReunir.clicked.connect(lambda *_: self._ru_reunir())
-        self.progressReunir = QtWidgets.QProgressBar()
-        self.textLogReunir = QtWidgets.QTextEdit()
         self._ru_actualiser()
 
     def ru_ouvrir(self, fichiers):
@@ -358,7 +402,7 @@ class ReseauMixin:
         dossier = self.editRuDossier.text().strip()
         if not os.path.isdir(dossier):
             QtWidgets.QMessageBox.warning(
-                self, "Réunir des topos",
+                self, "Réunir ou compléter",
                 "Choisissez le dossier où créer le projet Therion.")
             return
         retenir("conversion_dossier", dossier)
@@ -386,10 +430,9 @@ class ReseauMixin:
 
     # ── Mettre à jour un projet ─────────────────────────────────────
     def _mj_page(self):
-        page = self.tabMiseAJour = QtWidgets.QWidget()
-        page.setObjectName("tabMiseAJour")
+        page = self.panneauCompleter = QtWidgets.QWidget()
         v = QtWidgets.QVBoxLayout(page)
-        g = QtWidgets.QGroupBox("Que mettre à jour")
+        g = QtWidgets.QGroupBox("Le projet et le relevé")
         f = QtWidgets.QFormLayout(g)
 
         def ligne(action, aide):
@@ -450,8 +493,6 @@ class ReseauMixin:
             "dans le nouveau relevé est signalée, jamais changée d'office."))
         self.btnRunMiseAJour = QtWidgets.QPushButton("Ajouter au projet")
         self.btnRunMiseAJour.clicked.connect(lambda *_: self._mj_ajouter())
-        self.progressMiseAJour = QtWidgets.QProgressBar()
-        self.textLogMiseAJour = QtWidgets.QTextEdit()
         self._mj_change()
 
     def _mj_change(self, *_):
@@ -491,7 +532,7 @@ class ReseauMixin:
     def _mj_comparer(self):
         p, f = (e.text().strip().strip('"') for e in (
             self.editMjProjet, self.editMjFichier))
-        self.textLogMiseAJour.clear()
+        self.textLogReunir.clear()
         self.grpMjSuite.hide()
 
         def travail(dire):
@@ -505,7 +546,7 @@ class ReseauMixin:
             dire("Comparaison des visées…")
             return reseau.comparer_projet(a, b)
         self._rs_lancer(travail, self._mj_compare, self._mj_boutons(),
-                        self.textLogMiseAJour, self.progressMiseAJour)
+                        self.textLogReunir, self.progressReunir)
 
     def _mj_compare(self, S):
         self._mj_synthese = S
@@ -524,9 +565,9 @@ class ReseauMixin:
                   "même cavité ?")
         self.labMjBilan.setText(t + self._rs_points(r))
         for a in r.avertissements:
-            self.textLogMiseAJour.append("⚠ " + a)
+            self.textLogReunir.append("⚠ " + a)
         for a in r.infos:
-            self.textLogMiseAJour.append(a)
+            self.textLogReunir.append(a)
         self.btnRunMiseAJour.setEnabled(c["gardees"] > 0)
 
     def _mj_ajouter(self):
@@ -561,7 +602,7 @@ class ReseauMixin:
             self.annoncer("%s au projet." % _nombre(
                 b["visees"], "visée ajoutée", "visées ajoutées"))
         self._rs_lancer(travail, fini, self._mj_boutons(),
-                        self.textLogMiseAJour, self.progressMiseAJour)
+                        self.textLogReunir, self.progressReunir)
 
     def _mj_vers_therion(self):
         if self._th_abandonner() and self._th_ouvrir(

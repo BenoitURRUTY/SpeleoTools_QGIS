@@ -5,8 +5,8 @@ nav_order: 3.7
 
 # Atlas PDF
 
-Imprimer une cavité dessinée dans Therion : un **plan d'ensemble** sur une feuille, de A4 à A0,
-et un **atlas** A4 ou A3 à feuilleter, avec tableau d'assemblage, index des lieux et renvois
+Imprimer une cavité dessinée dans Therion : un **plan d'ensemble** et une **coupe développée**
+sur une feuille, de A4 à A0, et un **atlas** A4 ou A3 à feuilleter, avec tableau d'assemblage, index des lieux et renvois
 d'une page à l'autre.
 
 Therion fait déjà un atlas, découpé selon une grille fixe. Celui-ci place chaque page là où il y
@@ -37,6 +37,9 @@ seul le cheminement est tracé.
 | Réglage | Effet |
 | --- | --- |
 | Feuille, échelle « Automatique » | le plan prend la plus petite feuille qui donne une échelle lisible ; l'atlas est au 1/200, 1/500 ou 1/750 selon la longueur du réseau |
+| Coupe développée | les dessins en `-projection extended`, avec les lignes d'altitude |
+| Note | un texte libre, sous les auteurs du plan |
+| Jonctions ouvertes | une par ligne, `12@riviere ; 45@affluent ; écart 85 m` : un trait rouge entre deux stations qui devraient se rejoindre |
 | Garder les numéros de page | les galeries nouvelles vont sur des planches ajoutées à la fin. Décochez pour refaire le découpage |
 | Couleur des galeries | une par réseau (ou par cavité), un dégradé selon l'altitude, ou une seule |
 | Police | celle de tous les textes ; elle est incluse dans le PDF |
@@ -46,6 +49,8 @@ Vos réglages et les planches sont gardés dans `Outputs/atlas_speleotools.json`
 Rien d'autre ne change dans le projet.
 
 ![Le plan d'ensemble](images/atlas_plan.png)
+
+![La coupe développée](images/atlas_coupe.png)
 
 ### Réseaux et cavités
 
@@ -68,8 +73,15 @@ Leur texte se corrige dans les `.th2`. Un nom qui commence par `<bf>` est un nom
 passe avant les autres. Une cavité que personne n'a nommée sur le dessin l'est à son entrée.
 Un nom qui ne trouve pas de place est signalé dans le journal, avec sa page.
 
+### Courants d'air et eau
+
+Les symboles sont ceux de l'UIS, comme dans Therion. Un courant d'air porte un flocon bleu en
+hiver (`air-draught:winter`), un soleil rouge en été (`:summer`). Ses barbules disent l'intensité :
+une pour `-scale xs`, trois pour `m`, cinq pour `xl`. [Contrôler un projet](Controle.md) liste ceux
+à qui il manque la saison ou l'intensité.
+
 Au-delà du 1/1500, le plan ne montre plus que les parois, l'eau, les entrées et les noms
-importants : les symboles se toucheraient.
+importants : les symboles se toucheraient. La légende suit.
 
 ### À vérifier avant d'imprimer
 
@@ -86,7 +98,7 @@ données (`export database`). Les dessins sont donc déjà ajustés à la polygo
 refait que si un fichier du projet a changé.
 
 **Symboles.** Leur orientation vient du champ `_TYPEFCR` de l'export, qui tient compte de la
-rotation du dessin. Les hauteurs de puits et les cotes, absentes de l'export, sont relues dans les
+rotation du dessin. Les hauteurs de puits, les cotes et l'intensité, absentes de l'export, sont relues dans les
 `.th2` : Therion écrit les points dans l'ordre inverse du dessin, et l'appariement est contrôlé
 par les positions, à une rotation et une échelle près. En cas de doute, la valeur n'est pas
 imprimée. Un type de point sans dessin propre est montré par un losange et cité dans le journal.
@@ -114,5 +126,8 @@ et citées sur la feuille.
 **Relief.** Ombrage à trois directions (315°, 270° et 0°, soleil à 48°) et courbes de niveau, de 2
 à 100 m selon l'échelle.
 
-**Ce qu'il ne fait pas.** Ni coupe, ni sections, ni modification à la souris de la place d'un nom.
+**Coupe.** Therion la déroule. Il décale parfois toutes les altitudes d'une constante : elle est
+retrouvée sur les stations du dessin.
+
+**Ce qu'il ne fait pas.** Ni sections, ni modification à la souris de la place d'un nom.
 Les lignes et les aires inhabituelles sont tracées d'un trait simple ou en gris.

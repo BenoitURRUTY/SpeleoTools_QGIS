@@ -18,6 +18,7 @@ FICHES = [
     ("Prise_en_main.md", "prise-en-main"),
     ("Therion.md", "therion"),
     ("Conversion.md", "conversion"),
+    ("Controle.md", "controle"),
     ("Atlas.md", "atlas"),
     ("Reseau.md", "reseau"),
     ("Import_Therion.md", "import-therion"),

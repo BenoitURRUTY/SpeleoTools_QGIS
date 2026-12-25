@@ -714,7 +714,7 @@ def angle_projection(projection):
     elif unite.startswith("min"):
         angle /= 60.0
     elif unite.startswith("mil"):
-        angle *= 0.9 / 16.0 if unite == "mils" else 1.0
+        angle *= 0.9                      # pour Therion, un mil est un grade
     return angle % 360.0
 
 

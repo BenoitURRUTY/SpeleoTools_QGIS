@@ -34,8 +34,9 @@ effectué (formules, paramètres, algorithmes appelés).
 - [Notice générale](docs/Notice.md) — installation, conventions, où est le code
 - [Onglet Therion](docs/Therion.md) et [toutes les options du thconfig](docs/Options_thconfig.md)
 - [Convertir une topo](docs/Conversion.md) d'un autre logiciel vers Therion, ou l'inverse
+- [Contrôler un projet](docs/Controle.md) : erreurs de saisie, boucles, jonctions, dessins
 - [Atlas PDF](docs/Atlas.md) : plan d'ensemble et atlas d'une cavité dessinée dans Therion
-- [Réunir des topos, mettre à jour un projet](docs/Reseau.md)
+- [Réunir des topos ou compléter un projet](docs/Reseau.md)
 - [Import Therion](docs/Import_Therion.md) · [Épaisseur de roche](docs/Epaisseur_roche.md)
 - [Visualisations MNT](docs/Visualisations_MNT.md)
 - [Topo ancienne](docs/Topo_ancienne.md) et son [guide de calage](docs/Calage.md)
@@ -54,7 +55,8 @@ effectué (formules, paramètres, algorithmes appelés).
 - ✅ **Export** d'un relevé ou d'un projet Therion vers Survex, Compass et Visual Topo
 - ✅ **Réunion de plusieurs relevés** en un seul réseau : visées communes, contradictions, jonctions, origine de chaque visée
 - ✅ **Mise à jour d'un projet Therion** depuis un relevé plus récent, sans toucher au travail fait à la main
-- ✅ **Plan et atlas en PDF** d'une cavité dessinée dans Therion : relief, légende, index des lieux, pages liées entre elles
+- ✅ **Contrôle d'un projet Therion** : erreurs de saisie, fautes probables dans les mauvaises boucles, écart de chaque jonction, dessins incomplets ou déformés
+- ✅ **Plan, coupe et atlas en PDF** d'une cavité dessinée dans Therion : relief, légende, index des lieux, pages liées entre elles
 - ✅ **Coupe + terrain** : le profil du sol au-dessus de la coupe développée ou projetée
 - ✅ **Import Therion facilité** : conversion automatique SHP → GPKG avec styles
 - ✅ **Épaisseur de roche** au-dessus de la cavité
@@ -73,7 +75,7 @@ outils de traitement :
 | Famille | Outils |
 | --- | --- |
 | **Base** | Traitement MNT, Convertir une topo, Import Therion, Topo ancienne |
-| **Avancé** | Therion dans QGIS, Atlas PDF, Réunir des topos, Mettre à jour un projet, Coupe de cavité, Épaisseur de roche |
+| **Avancé** | Therion dans QGIS, Contrôler un projet, Atlas PDF, Réunir ou compléter, Coupe de cavité, Épaisseur de roche |
 | **En développement** | Prospection sur MNT, Prospection sur LiDAR, Coupe géologique |
 
 Un clic sur le nom d'une famille l'ouvre ou la referme. La fenêtre rouvre là où vous
@@ -149,7 +151,7 @@ basé sur le script développé par Xavier Robert : https://github.com/robertxa/
 
 Les outils existants qui reconstruisent une polygonale 3D à partir d'un plan et d'une coupe (MapToDat, Topo Calc'R) laissent le calage altimétrique manuel, station par station. Cet onglet combine les deux vues automatiquement et garde la trace de l'origine de chaque altitude (voir *Synthèse topographique de grands réseaux karstiques : méthodologie et retour d'expérience du Clot d'Aspres*).
 
-- Calage du scan du **plan** : déjà géoréférencé, 2 points connus, ou méthode « historique » (entrée + barre d'échelle + flèche nord)
+- Calage du scan du **plan** : déjà géoréférencé, stations ou points connus (avec l'écart de chacun), ou méthode « historique » (entrée + barre d'échelle + flèche nord)
 - La flèche nord peut indiquer le nord de la grille, le nord géographique ou le nord magnétique : le plugin calcule la convergence des méridiens et applique la déclinaison de l'époque
 - Calage du scan de la **coupe** (développée ou projetée) : barre d'échelle (redresse un scan penché, ou graduation verticale si la coupe est exagérée) + point de référence (X, Z)
 - Les images sources ne sont jamais modifiées : le calage produit des VRT
@@ -383,7 +385,12 @@ Outputs/
 
 ### Topo ancienne
 
-Reconstruit une polygonale 3D à partir du plan et de la coupe scannés d'une topographie ancienne.
+La page demande d'abord ce que l'on a :
+
+- **un fichier d'un ancien logiciel** → « Convertir une topo » ;
+- **un carnet sur papier** → un tableau vierge à remplir, puis « Convertir une topo » ;
+- **un plan, et ses mesures déjà dans Therion** → la polygonale se pose sur le scan, avec l'écart en mètres à chaque station cliquée ;
+- **un plan et une coupe, sans les mesures** → la reconstruction d'une polygonale 3D, décrite ci-dessous.
 
 **0. Cavité** — nom (fichiers, groupes QGIS, survey Therion), date et auteurs du levé d'origine (`date` / `team` Therion), références des documents numérisés, dossier de sortie (par défaut `SpeleoTools_<nom>/` à côté du scan du plan). Ces informations sont conservées dans les métadonnées : les documents d'origine en sont souvent dépourvus.
 
@@ -392,7 +399,7 @@ Reconstruit une polygonale 3D à partir du plan et de la coupe scannés d'une to
 1. Choisir le scan puis **Charger** : un scan non géoréférencé s'affiche en coordonnées image.
 2. Choisir la méthode de calage :
    - **Déjà géoréférencé** : rien à faire (le scan est chargé tel quel).
-   - **2 points connus** : cliquer chaque point sur le scan (🎯) et saisir ses coordonnées.
+   - **Stations ou points connus** : cliquer chaque point sur le scan, puis donner le nom d'une station chargée dans QGIS ou ses coordonnées. Deux points suffisent ; à partir de trois, l'écart de chacun est donné.
    - **Entrée + échelle + nord** : cliquer l'entrée, les 2 extrémités de la barre d'échelle, puis la base et la pointe de la flèche nord. Saisir X/Y de l'entrée et la longueur de la barre, puis indiquer **ce que représente la flèche** et cliquer **🧭 Calculer** :
 
      | La flèche indique | Azimut appliqué |
@@ -504,6 +511,8 @@ SpeleoTools/
 ├── speleo_provider.py           # Algorithmes Processing
 ├── topo_ancienne_core.py        # Topo ancienne : calculs (sans QGIS, testable)
 ├── topo_image.py                # Tourner un scan : calcul et fenêtre
+├── calage.py                    # Caler un scan sur des points connus (sans QGIS)
+├── calage_fenetre.py            # La fenêtre de calage et de superposition
 ├── dessin_reorienter.py         # Réorientation d'un dessin : liaison QGIS
 ├── coupe_speleo_core.py         # Coupe de cavité : calculs (sans QGIS, testable)
 ├── coupe_speleo_qgis.py         # Coupe de cavité : liaison QGIS

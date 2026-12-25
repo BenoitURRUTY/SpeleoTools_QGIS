@@ -1,24 +1,25 @@
 ---
-title: Réunir et mettre à jour
+title: Réunir ou compléter
 nav_order: 3.6
 ---
 
-# Réunir des topos, mettre à jour un projet
+# Réunir des topos ou compléter un projet
 
 Un réseau se topographie à plusieurs, sur des années, avec des logiciels différents. Le même
 levé existe alors en trois exemplaires, avec d'autres noms de stations, et personne ne sait plus
-lequel est à jour. Ces deux pages comparent les relevés visée par visée.
+lequel est à jour. Cette page compare les relevés visée par visée. Dites d'abord ce que vous
+voulez faire.
 
-- **Réunir des topos** : plusieurs relevés, de n'importe quel logiciel, deviennent un seul projet
+- **Réunir** : plusieurs relevés, de n'importe quel logiciel, deviennent un seul projet
   Therion. Une visée présente partout n'y est qu'une fois.
-- **Mettre à jour un projet** : un relevé plus récent complète un projet Therion existant. Seules
+- **Compléter** : un relevé plus récent complète un projet Therion existant. Seules
   les visées nouvelles sont ajoutées, à part. Votre travail à la main reste en place.
 
 ## Notice d'utilisation
 
-### Réunir des topos (Avancé → Réunir des topos)
+### Réunir plusieurs relevés (Avancé → Réunir ou compléter)
 
-![La page Réunir des topos](images/reunir.png)
+![Réunir plusieurs relevés](images/reunir.png)
 
 1. **Ajouter…** les relevés : `.cav`, `.tro`, `.zip`, `.dat`, `.svx`, `.th`, `.thconfig`…
 2. Rangez-les du plus sûr au moins sûr avec **Monter** et **Descendre**. Quand deux relevés se
@@ -33,9 +34,9 @@ lequel est à jour. Ces deux pages comparent les relevés visée par visée.
 | Ne compter qu'une fois les galeries levées deux fois | le second levé reste, hors développement |
 | Convertir aussi les dessins | un scrap déjà dessiné par un relevé plus haut n'est pas repris |
 
-### Mettre à jour un projet (Avancé → Mettre à jour un projet)
+### Compléter un projet (Avancé → Réunir ou compléter)
 
-![La page Mettre à jour un projet](images/mise_a_jour.png)
+![Compléter un projet avec un relevé plus récent](images/mise_a_jour.png)
 
 1. **Projet Therion** : le `.thconfig` ou le `.th` principal. Il peut avoir été fait à la main.
 2. **Nouveau relevé** : par exemple le dernier `.cav` du réseau.

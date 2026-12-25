@@ -93,8 +93,9 @@ def _survey(nom, titre, depart, cap, n, pente, tourne, hasard):
         if k == 0:
             pt(P[0], 0, 1, "entrance -orientation %.1f" % orient)
             pt(P[0], -9, 5, 'label -text "<center><bf>%s"' % titre)
-        pt(m, .8, 0, "air-draught:%s -orientation %.1f" % (
-            "winter" if k % 2 else "summer", orient))
+        pt(m, .8, 0, "air-draught:%s -orientation %.1f -scale %s" % (
+            "winter" if k % 2 else "summer", orient,
+            ["xs", "m", "l", "xl"][k % 4]))
         pt(m, -.8, .3, "water-flow -orientation %.1f" % orient)
         pt(e, .3, .2, "blocks")
         pt(e, -.3, .4, ["stalactite", "stalagmite", "pillar"][k % 3])
@@ -119,6 +120,19 @@ def _survey(nom, titre, depart, cap, n, pente, tourne, hasard):
                     "endarea", "line water-flow", F(*c[:2]), F(*f[:2]),
                     "endline"]
         th2.append("endscrap")
+    # la coupe développée, en un seul dessin
+    E = [(0.0, S[0][2])]
+    for d, e, l, az, p in L:
+        E.append((E[-1][0] + l * math.cos(math.radians(p)), S[e][2]))
+    bas = E[-1][1]
+    G = lambda u, v: "%.2f %.2f" % (10 * u, 10 * (v - bas))
+    th2.append("scrap SC-%s -projection extended -scale [0 0 10 0 0 0 1 0 m]"
+               % nom)
+    th2 += ["point %s station -name %d" % (G(*q), i) for i, q in enumerate(E)]
+    th2 += ["line wall -reverse on"] + [G(u, v + 1.5) for u, v in E]
+    th2 += ["endline", "line wall"] + [G(u, v - 1) for u, v in E]
+    th2 += ["endline", 'point %s label -text "Fond du %s"' % (
+        G(E[-1][0] - 5, E[-1][1] + 4), nom), "endscrap"]
     return "\n".join(th) + "\n", "\n".join(th2) + "\n"
 
 

@@ -3,7 +3,65 @@ title: Topo ancienne
 nav_order: 13
 ---
 
-# Topo ancienne — du plan et de la coupe à la polygonale 3D
+# Topo ancienne
+
+![La page demande d'abord ce que l'on a](images/ancienne_question.png)
+
+La page demande d'abord ce qu'il reste de la topo, et ne montre que la suite utile.
+
+| Vous avez… | Ce qu'il faut faire |
+| --- | --- |
+| Un fichier d'un ancien logiciel | [Convertir une topo](Conversion.md) : les mesures sont dedans, rien à redessiner |
+| Un carnet de mesures | [Le recopier](#recopier-un-carnet) dans le tableau vierge, puis le convertir |
+| Un plan, et ses mesures déjà dans Therion | [Les superposer](#superposer-un-plan-et-la-topo) |
+| Un plan et une coupe, sans les mesures | [Reconstruire une polygonale 3D](#du-plan-et-de-la-coupe-à-la-polygonale-3d) |
+
+Préférez toujours les mesures aux dessins : une polygonale retracée sur papier vaut beaucoup
+moins qu'un carnet recopié.
+
+## Recopier un carnet
+
+1. **Créer le tableau vierge…** : un fichier `.xlsx`, pour Excel ou LibreOffice.
+2. Une ligne par visée, dans la feuille **Mesures**. La feuille **Mode d'emploi** explique les
+   cas particuliers : grades, topofil, antennes.
+3. **Convertir le tableau rempli…** : la page « Convertir une topo » reconnaît les colonnes et
+   crée le projet.
+
+Départ, Arrivée et Date sont en format texte, pour qu'Excel ne change pas la station « 1-21 » en
+« 21-janv ». Mettez la date du levé à chaque ligne : elle donne la déclinaison. Notez dans
+**Commentaire** ce que vous n'êtes pas sûr de lire.
+
+## Superposer un plan et la topo
+
+![La polygonale posée sur un ancien plan](images/superposer.png)
+
+*Une cavité inventée. La station 23 a été cliquée à côté : elle est désignée en rouge.*
+
+1. Choisissez le `.thconfig` et l'image du plan (JPEG, PNG, TIFF, PDF), puis **Superposer…**.
+2. Cliquez une station sur le scan et tapez son nom : `12`, ou `12@riviere` si le nom existe
+   ailleurs. Un point qui n'est pas dans le projet se donne par ses coordonnées, `X Y`.
+3. Dès la deuxième, la polygonale se dessine et la station la plus proche est proposée.
+   Continuez sur des stations **bien écartées** : c'est là que l'on voit les défauts.
+4. Lisez les écarts. Avec trois points, on sait s'ils s'accordent ; à partir de quatre, celui qui
+   contredit les autres est désigné.
+
+Les points sont gardés dans `Outputs/topo_ancienne/scan_<nom>.csv` et repris la fois suivante.
+
+| Ce que l'on voit | Ce que cela veut dire |
+| --- | --- |
+| Un seul point à l'écart | clic à côté ou mauvais nom ; sinon, erreur locale du plan ou de la topo |
+| Tout diverge peu à peu depuis un endroit | une visée fausse à cet endroit : voir [Contrôler un projet](Controle.md) |
+| Le nord est tourné de quelques degrés | le plan est au nord magnétique, ou sa déclinaison n'est pas la bonne |
+| « Vu à l'envers » | l'image est retournée gauche-droite, comme scannée par transparence |
+
+**Placer le scan sur la carte** écrit un GeoTIFF redressé, chargé sous les autres couches.
+**Enregistrer l'image** garde le scan avec la polygonale par-dessus.
+
+Le plugin ne lit pas les noms écrits sur le scan : c'est vous qui les tapez. Le plan est tourné,
+mis à l'échelle et déplacé, jamais étiré. Un papier déformé donnera donc des écarts, à ne pas
+prendre pour des erreurs de levé.
+
+## Du plan et de la coupe à la polygonale 3D
 
 Reconstruit une polygonale tridimensionnelle à partir des seuls documents graphiques
 d'une topographie ancienne : un plan et une coupe scannés.
@@ -14,9 +72,7 @@ l'altitude de chaque station en est déduite automatiquement, avec la trace de s
 origine.
 
 Le **calage des scans** a son propre guide, plus détaillé : [Calage.md](Calage.md).
-La présente fiche décrit l'enchaînement complet et la méthode de reconstruction.
-
-## Notice d'utilisation
+La suite de la fiche décrit l'enchaînement complet et la méthode de reconstruction.
 
 ### Cavité
 
@@ -28,7 +84,7 @@ La présente fiche décrit l'enchaînement complet et la méthode de reconstruct
 
 ### ① Plan
 
-Charger le scan, choisir la méthode de calage (déjà géoréférencé, deux points connus,
+Charger le scan, choisir la méthode de calage (déjà géoréférencé, stations ou points connus,
 ou entrée + barre d'échelle + flèche nord), indiquer le type de nord et caler.
 Le **rattachement** permet de partir d'une station existante : un clic sur une couche
 de points récupère X, Y, Z et le nom `station@survey`.
@@ -64,7 +120,7 @@ plan ; les boutons 🔍 passent de l'une à l'autre.
 
 ### ④ Calcul
 
-Régler la tolérance d'abscisse, la distance de jonction automatique, le style du
+Les réglages sont repliés ; ceux d'origine conviennent le plus souvent. Régler la tolérance d'abscisse, la distance de jonction automatique, le style du
 fichier Therion, puis **Calculer la polygonale 3D**.
 
 ### ⑤ Contrôle

@@ -160,6 +160,44 @@ def test_depart_vide(tmp_path):
     assert [(q.de, q.vers) for q in v] == [("a", "b"), ("b", "c")]
 
 
+def test_tableau_vierge_rempli_puis_relu(tmp_path):
+    """Celui qu'on donne pour recopier un carnet se relit sans rien régler."""
+    import re
+    import zipfile
+    p = tableur.tableau_vierge(str(tmp_path / "carnet.xlsx"))
+    F = tableur.feuilles(p)
+    assert [n for n, _l in F] == ["Mesures", "Mode d'emploi"]
+    assert len(F[0][1][0]) == 11
+    with pytest.raises(m.ErreurFormat, match="aucune visée"):
+        tableur.lire(p)
+    lignes = [("1-20", "1-21", "10,5", "90", "-10", "1", "2", "3", "0,5",
+               "12/08/1976", "seuil"), ("", "1-22", "4", "180", "0")]
+    xml = "".join("<row r='%d'>%s</row>" % (i, "".join(
+        "<c r='%s%d' t='inlineStr'><is><t>%s</t></is></c>"
+        % (chr(65 + j), i, t) for j, t in enumerate(l)))
+        for i, l in enumerate(lignes, 2))
+    q = str(tmp_path / "rempli.xlsx")
+    with zipfile.ZipFile(p) as z, zipfile.ZipFile(q, "w") as s:
+        for n in z.namelist():
+            t = z.read(n).decode("utf-8")
+            if n.endswith("sheet1.xml"):
+                assert len(re.findall('style="1"', t)) == 4
+                t = t.replace("</sheetData>", xml + "</sheetData>")
+            s.writestr(n, t)
+    V = list(tableur.lire(q).cavites[0].visees())
+    assert [(v.de, v.vers, v.longueur, v.azimut, v.pente) for v in V] == [
+        ("1-20", "1-21", 10.5, 90.0, -10.0), ("1-21", "1-22", 4.0, 180.0, 0.0)]
+    assert V[0].commentaire == "seuil"
+    # les titres que le mode d'emploi dit d'écrire
+    c = tmp_path / "grades.csv"
+    c.write_text("Départ;Arrivée;Début topofil;Fin topofil;Azimut (grades);"
+                 "Pente (grades)\n1;2;1000;2000;100;-50\n",
+                 encoding="utf-8")
+    v = next(iter(tableur.lire(str(c)).cavites[0].visees()))
+    assert [round(x, 6) for x in (v.longueur, v.azimut, v.pente)] == [
+        10, 90, -45]
+
+
 def test_tableur_colonnes_designees(tmp_path):
     t = "1 0 100 300 80 45\n2 1 300 700 100 90\n"
     p = ecrire(tmp_path, "vieux.txt", t)

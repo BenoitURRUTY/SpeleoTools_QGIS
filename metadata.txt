@@ -2,8 +2,8 @@
 name=SpeleoTools
 qgisMinimumVersion=3.22
 qgisMaximumVersion=3.99
-description=Outils spéléo et karst pour QGIS : conversion des topos entre logiciels, réunion de relevés, plan et atlas en PDF, projets Therion (création depuis un .th, thconfig, compilation), import Therion, épaisseur roche, prospection sur MNT et sur nuage de points, coupes de cavité avec profil de terrain, réorientation des plans et des coupes, topographies anciennes, coupes géologiques.
-version=1.12
+description=Outils spéléo et karst pour QGIS : conversion des topos entre logiciels, réunion de relevés, contrôle des erreurs, plan, coupe et atlas en PDF, projets Therion (création depuis un .th, thconfig, compilation), import Therion, épaisseur roche, prospection sur MNT et sur nuage de points, coupes de cavité avec profil de terrain, réorientation des plans et des coupes, topographies anciennes, coupes géologiques.
+version=1.14
 author=Benoit Urruty
 email=b.urruty77@gmail.com
 about=Plugin QGIS pour la spéléologie.
@@ -18,6 +18,14 @@ experimental=False
 deprecated=False
 hasProcessingProvider=yes
 changelog=
+    1.14 - Plus simple : Topo ancienne demande d'abord ce que l'on a et ne montre
+          que l'utile ; Réunir et Mettre à jour en une page ; Contrôler allégé.
+          Superposer un ancien plan scanné et la topo, avec l'écart en mètres ;
+          tableau vierge pour recopier un carnet
+    1.13 - Contrôler un projet : erreurs de saisie, boucles et fautes probables,
+          écart de chaque jonction, dessins incomplets ou déformés, chiffres et
+          graphiques ; Atlas PDF : coupe développée, symboles UIS avec l'intensité
+          des courants d'air, jonctions non raccordées en rouge
     1.12 - Atlas PDF : plan d'ensemble (A4 à A0) et atlas à feuilleter d'une cavité
           dessinée dans Therion, avec relief, légende, index des lieux et renvois
           cliquables d'une page à l'autre

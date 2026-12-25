@@ -463,3 +463,108 @@ def lire_topocalcr_csv(chemin, L):
     r.informer("Un export .csv arrondit les angles à 0,1° et les coordonnées "
                "à 0,1 m : préférez le .cav si vous l'avez.")
     return r
+
+
+# ── un tableau vierge pour recopier un carnet ───────────────────────────
+_VIERGE = (("Départ", 11), ("Arrivée", 11), ("Longueur (m)", 13),
+           ("Azimut (degrés)", 16), ("Pente (degrés)", 15), ("Gauche", 9),
+           ("Droite", 9), ("Haut", 9), ("Bas", 9), ("Date", 13),
+           ("Commentaire", 42))
+_CONSIGNES = (
+    "Recopier un carnet de topo",
+    "",
+    "Une ligne par visée, dans la feuille « Mesures ». Ne changez que les "
+    "titres, comme indiqué plus bas.",
+    "Départ, Arrivée : le nom des stations, tel qu'il est écrit. Laissez "
+    "Arrivée vide, ou mettez un point, pour une antenne.",
+    "Départ vide : la visée part de l'arrivée précédente.",
+    "Longueur en mètres ; Pente positive vers le haut.",
+    "Boussole ou clinomètre en grades : écrivez « Azimut (grades) » ou "
+    "« Pente (grades) » dans le titre.",
+    "Clinomètre à zéro au zénith (Vulcain) : dites-le dans la page "
+    "« Convertir une topo ».",
+    "Topofil : remplacez le titre « Longueur (m) » par « Fin topofil », et "
+    "ajoutez une colonne « Début topofil ».",
+    "Gauche, Droite, Haut, Bas : en mètres, à la station d'arrivée. "
+    "Facultatif.",
+    "Date : 12/08/1976. Répétez-la à chaque ligne : elle donne la "
+    "déclinaison magnétique.",
+    "Commentaire : ce que dit le carnet, et ce que vous n'êtes pas sûr de "
+    "lire.",
+    "",
+    "Ensuite, dans SpeleoTools : Topo ancienne, « Un carnet de mesures », "
+    "« Convertir le tableau rempli… ».")
+
+
+def tableau_vierge(chemin):
+    """Écrit le tableau à remplir. Les stations et les dates sont en format
+    texte : sinon Excel change « 1-21 » en « 21-janv »."""
+    from xml.sax.saxutils import escape
+
+    def case(ref, t, style):
+        return ('<c r="%s" s="%d" t="inlineStr"><is><t>%s</t></is></c>'
+                % (ref, style, escape(t)))
+    tete = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    m = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    o = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    p = "http://schemas.openxmlformats.org/package/2006/"
+    texte = ("Départ", "Arrivée", "Date", "Commentaire")
+    mesures = (
+        '<worksheet xmlns="%s"><sheetViews><sheetView workbookViewId="0">'
+        '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" '
+        'state="frozen"/></sheetView></sheetViews><cols>%s</cols><sheetData>'
+        '<row r="1">%s</row></sheetData></worksheet>' % (
+            m, "".join('<col min="%d" max="%d" width="%d" style="%d" '
+                       'customWidth="1"/>' % (j, j, w, t in texte)
+                       for j, (t, w) in enumerate(_VIERGE, 1)),
+            "".join(case("%s1" % chr(65 + j), t, 2)
+                    for j, (t, _w) in enumerate(_VIERGE))))
+    aide = ('<worksheet xmlns="%s"><cols><col min="1" max="1" width="100" '
+            'customWidth="1"/></cols><sheetData>%s</sheetData></worksheet>' % (
+                m, "".join('<row r="%d">%s</row>' % (i, case(
+                    "A%d" % i, t, 2 if i == 1 else 3))
+                    for i, t in enumerate(_CONSIGNES, 1))))
+    styles = (
+        '<styleSheet xmlns="%s"><fonts count="2"><font><sz val="11"/><name '
+        'val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/>'
+        '</font></fonts><fills count="3"><fill><patternFill patternType="none"'
+        '/></fill><fill><patternFill patternType="gray125"/></fill><fill>'
+        '<patternFill patternType="solid"><fgColor rgb="FFD3E6E8"/>'
+        '</patternFill></fill></fills><borders count="1"><border/></borders>'
+        '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4">'
+        '<xf xfId="0"/><xf xfId="0" numFmtId="49" applyNumberFormat="1"/>'
+        '<xf xfId="0" fontId="1" fillId="2" applyFont="1" applyFill="1"/>'
+        '<xf xfId="0" applyAlignment="1"><alignment wrapText="1" '
+        'vertical="top"/></xf></cellXfs><cellStyles count="1"><cellStyle '
+        'name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' % m)
+    ct = "application/vnd.openxmlformats-officedocument.spreadsheetml."
+    with zipfile.ZipFile(chemin, "w", zipfile.ZIP_DEFLATED) as z:
+        for nom, t in (
+                ("[Content_Types].xml", '<Types xmlns="%scontent-types">'
+                 '<Default Extension="rels" ContentType="application/vnd.'
+                 'openxmlformats-package.relationships+xml"/><Default '
+                 'Extension="xml" ContentType="application/xml"/><Override '
+                 'PartName="/xl/workbook.xml" ContentType="%ssheet.main+xml"/>'
+                 '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="'
+                 '%sworksheet+xml"/><Override PartName="/xl/worksheets/'
+                 'sheet2.xml" ContentType="%sworksheet+xml"/><Override '
+                 'PartName="/xl/styles.xml" ContentType="%sstyles+xml"/>'
+                 '</Types>' % (p, ct, ct, ct, ct)),
+                ("_rels/.rels", '<Relationships xmlns="%srelationships">'
+                 '<Relationship Id="rId1" Type="%s/officeDocument" Target="xl/'
+                 'workbook.xml"/></Relationships>' % (p, o)),
+                ("xl/workbook.xml", '<workbook xmlns="%s" xmlns:r="%s"><sheets>'
+                 '<sheet name="Mesures" sheetId="1" r:id="rId1"/><sheet name='
+                 '"Mode d\'emploi" sheetId="2" r:id="rId2"/></sheets>'
+                 '</workbook>' % (m, o)),
+                ("xl/_rels/workbook.xml.rels", '<Relationships xmlns="%s'
+                 'relationships"><Relationship Id="rId1" Type="%s/worksheet" '
+                 'Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type='
+                 '"%s/worksheet" Target="worksheets/sheet2.xml"/><Relationship '
+                 'Id="rId3" Type="%s/styles" Target="styles.xml"/>'
+                 '</Relationships>' % (p, o, o, o)),
+                ("xl/styles.xml", styles),
+                ("xl/worksheets/sheet1.xml", mesures),
+                ("xl/worksheets/sheet2.xml", aide)):
+            z.writestr(nom, tete + t)
+    return chemin

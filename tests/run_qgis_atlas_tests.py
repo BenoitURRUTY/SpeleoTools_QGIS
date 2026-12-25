@@ -93,6 +93,23 @@ for i, L in c.points.items():
         "-%d m" % (12 + k)]
 print("ok  lecture : réseaux, équipes, orientations, hauteurs de puits")
 
+# l'intensité du courant d'air, que l'export ne donne pas non plus
+for i, L in c.points.items():
+    k = int(c.scraps[i]["nom"][-1])
+    assert [p["taille"] for p in L if p["type"] == "air-draught"] == [
+        ["xs", "m", "l", "xl"][k % 4]]
+
+# ── la coupe développée ─────────────────────────────────────────────────
+assert lecture.exporter_coupe(config, tc.trouver_therion())
+k = lecture.lire_coupe(d, config, c)
+assert k.coupe and len(k.scraps) == 6 and k.longueur == c.longueur
+e = k.emprise()
+assert abs(e[1] - (c.zmin - 1)) < .5 and abs(e[3] - (c.zmax + 1.5)) < .5, e
+r = pages.Ouvrage(k, dict(pages.DEFAUTS)).plan(os.path.join(W, "coupe.pdf"))
+assert r["bandes"] == 1
+print("ok  coupe développée, aux vraies altitudes : %s au 1/%d" % (
+    r["format"], r["echelle"]))
+
 # ── l'export n'est refait que s'il le faut ──────────────────────────────
 messages.clear()
 lecture.exporter(config, None, messages.append)
@@ -162,6 +179,9 @@ assert w.comboAtMnt.currentText() == "MNT essai"      # il couvre la cavité
 w.editAtTitre.setText("Réseau d'essai")
 w.editAtLieu.setText("Nulle part")
 w.comboAtAtlasEchelle.setCurrentIndex(w.comboAtAtlasEchelle.findData(500))
+w.chkAtCoupe.setChecked(True)
+w.editAtNote.setText("Une note.")
+w.editAtEcarts.setPlainText("20@Merle ; 18@Pinson ; écart à revoir\n")
 w._at_creer()
 assert w.btnRunAtlas.text() == "Arrêter"
 attendre(lambda: w._at_travail is None)
@@ -170,6 +190,8 @@ R = w._at_resultat
 assert os.path.basename(R["atlas"]["fichier"]) == "Reseau_d_essai_atlas_A4.pdf"
 assert n_pages(R["plan"]["fichier"]) == 1
 assert n_pages(R["atlas"]["fichier"]) == R["atlas"]["pages"]
+assert os.path.isfile(R["coupe"]["fichier"])
+assert not w.btnAtVoirCoupe.isHidden()
 assert not w.grpAtSuite.isHidden() and not w.chkAtGarder.isHidden()
 print("ok  plan %s au 1/%d, atlas de %d pages" % (
     R["plan"]["format"], R["plan"]["echelle"], R["atlas"]["pages"]))
@@ -192,7 +214,9 @@ w2 = st.SpeleoToolsDialog(None, iface=get_iface())
 w2.at_ouvrir(projet)
 assert w2.editAtTitre.text() == "Réseau d’essai"          # réglages repris
 assert w2.comboAtAtlasEchelle.currentData() == 500
+assert w2.editAtEcarts.toPlainText().startswith("20@Merle")
 w2.chkAtPlan.setChecked(False)
+w2.chkAtCoupe.setChecked(False)
 w2._at_creer()
 attendre(lambda: w2._at_travail is None)
 neufs = pages.lire_reglages(R["dossier"])["planches"]["coins"]
@@ -233,6 +257,7 @@ with open(os.path.join(config.dossier, "Merle.th"), "a") as h:
 w2._at_creer()
 attendre(lambda: w2._at_travail is None)
 assert len(boites) == 1 and "Therion" in boites[0]
+w2.editAtEcarts.setPlainText("999@Merle ; 18@Pinson")
 assert w2.btnRunAtlas.text() == "Créer les PDF" and w2.btnRunAtlas.isEnabled()
 print("ok  erreurs expliquées")
 

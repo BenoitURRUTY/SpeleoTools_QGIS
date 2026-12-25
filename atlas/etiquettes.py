@@ -105,7 +105,9 @@ def lister(rendu):
                 m = re.match(r"(fix )?\s*([-+]?[\d.]+)", p["valeur"])
                 if m:
                     z = float(m[2])
-                    if not m[1]:              # par rapport à la station voisine
+                    if not m[1] and c.coupe:
+                        z += y
+                    elif not m[1]:            # par rapport à la station voisine
                         z += bouts[np.hypot(bouts[:, 0] - x,
                                             bouts[:, 1] - y).argmin(), 2]
                     t, g = "%d" % round(z), "cote"

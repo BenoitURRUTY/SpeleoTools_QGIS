@@ -19,9 +19,8 @@ DOC = "https://github.com/BenoitURRUTY/SpeleoTools_QGIS/blob/main/docs/"
 FAMILLES = (
     ("base", "Base", ("tabProspect", "tabConversion", "tabTherion",
                       "tabTopoAncienne")),
-    ("avance", "Avancé", ("pageTherion", "tabAtlas", "tabReunir",
-                          "tabMiseAJour", "outil:coupecavite",
-                          "tabThickness")),
+    ("avance", "Avancé", ("pageTherion", "tabControle", "tabAtlas",
+                          "tabReunir", "outil:coupecavite", "tabThickness")),
     ("dev", "En développement", ("outil:prospectionkarst",
                                  "outil:prospectionnuage", "tabCoupeGeol")),
 )
@@ -35,21 +34,23 @@ PAGES = {
         "Convertir une topo", "Passer un relevé d'un logiciel à un autre : "
         "vers Therion, Survex, Compass ou Visual Topo.",
         "Conversion.md", "conversion"),
+    "tabControle": (
+        "Contrôler un projet", "Trouver les erreurs d'un projet Therion : "
+        "saisie, boucles, dessins. Rien n'est modifié.",
+        "Controle.md", "controle"),
     "tabAtlas": (
-        "Atlas PDF", "Imprimer une cavité dessinée dans Therion : un plan "
-        "d'ensemble et un atlas à feuilleter.", "Atlas.md", "atlas"),
+        "Atlas PDF", "Imprimer une cavité dessinée dans Therion : plan "
+        "d'ensemble, coupe développée, atlas à feuilleter.", "Atlas.md", "atlas"),
     "tabReunir": (
-        "Réunir des topos", "Faire un seul réseau de plusieurs relevés, sans "
-        "compter deux fois la même visée.", "Reseau.md", "reunir"),
-    "tabMiseAJour": (
-        "Mettre à jour un projet", "Ajouter à un projet Therion les visées "
-        "d'un relevé plus récent, et rien d'autre.", "Reseau.md", "maj"),
+        "Réunir ou compléter", "Faire un seul réseau de plusieurs relevés, ou "
+        "ajouter à un projet les visées d'un relevé plus récent.",
+        "Reseau.md", "reunir"),
     "tabTherion": (
         "Import Therion", "Charger dans QGIS les shapefiles produits par "
         "Therion : plan, modèle 3D, stations.", "Import_Therion.md", "import"),
     "tabTopoAncienne": (
-        "Topo ancienne", "Reconstruire une polygonale 3D depuis un plan et une "
-        "coupe scannés.", "Topo_ancienne.md", "papier"),
+        "Topo ancienne", "Reprendre une vieille topo : un fichier, un carnet, "
+        "ou de simples dessins.", "Topo_ancienne.md", "papier"),
     "pageTherion": (
         "Therion dans QGIS", "Créer un projet, régler le thconfig, compiler et "
         "voir la cavité sur la carte.", "Therion.md", "engrenage"),
@@ -92,11 +93,11 @@ DESSINS = {
                   "L10 20",
     "reunir": "M5 4 V8 C5 13 12 12 12 17 V21 M19 4 V8 C19 13 12 12 12 17 "
               "M9 18 L12 21 L15 18",
+    "controle": "M5 4 H19 V20 H5 Z M8 9 L9.5 10.5 L12 7.5 M14 9 H16.5 "
+                "M8 15 L9.5 16.5 L12 13.5 M14 15 H16.5",
     "atlas": "M12 6 C9.5 4 6 4 3 5 V19 C6 18 9.5 18 12 20 C14.5 18 18 18 21 "
              "19 V5 C18 4 14.5 4 12 6 Z M12 6 V20 M6 9 L8 11 L6.5 14 "
              "M15 14 L17 12 L16 9",
-    "maj": "M20 12 A8 8 0 1 1 17.5 6.2 M20 3 V7.5 H15.5 M12 8.5 V15.5 "
-           "M8.5 12 H15.5",
     "papier": "M6 3 H15 L19 7 V21 H6 Z M15 3 V7 H19 M9 12 L12 10 L15 13 "
               "L13 17 L9 16",
     "engrenage": "M12 8.5 A3.5 3.5 0 1 0 12 15.5 A3.5 3.5 0 1 0 12 8.5 "
@@ -313,6 +314,10 @@ class InterfaceMixin:
             retenir("page", page)
             if page == "tabAtlas":
                 self._at_visible()
+            elif page == "tabControle":
+                self._ct_visible()
+            elif page == "tabTopoAncienne":
+                self._ta_montrer()
 
     def ouvrir_page(self, page):
         """Va à une page, en dépliant sa famille au besoin."""
@@ -329,10 +334,11 @@ class InterfaceMixin:
         "tabProspect": (("btnRunProspect",), "progressProspect", "textLog"),
         "tabConversion": (("btnRunConversion",), "progressConversion",
                           "textLogConversion"),
+        "tabControle": (("btnRunControle",), "progressControle",
+                        "textLogControle"),
         "tabAtlas": (("btnRunAtlas",), "progressAtlas", "textLogAtlas"),
-        "tabReunir": (("btnRunReunir",), "progressReunir", "textLogReunir"),
-        "tabMiseAJour": (("btnRunMiseAJour",), "progressMiseAJour",
-                         "textLogMiseAJour"),
+        "tabReunir": (("btnRunReunir", "btnRunMiseAJour"), "progressReunir",
+                      "textLogReunir"),
         "tabTherion": (("btnRunTherion",), "progressTherion",
                        "textLogTherion"),
         "tabTopoAncienne": (("btnTaRun",), "progressTa", "textLogTa"),
@@ -404,7 +410,10 @@ class InterfaceMixin:
             zone.setWidget(contenu)
             v.addWidget(zone, 1)
         if page in self._PIEDS:
-            v.addWidget(self._ui_pied(*self._PIEDS[page]))
+            pied = self._ui_pied(*self._PIEDS[page])
+            v.addWidget(pied)
+            if page == "tabTopoAncienne":
+                self.piedTopoAncienne = pied
         return cadre
 
     @staticmethod
@@ -534,10 +543,16 @@ class InterfaceMixin:
         self.btnThCompiler.setStyleSheet("")
         self.btnThCompiler.setProperty("role", "principal")
         for groupe, titre in ((self.grpTherionStyles, "Styles des couches"),
-                              (self.grpTherionOptions, "Options d'import")):
+                              (self.grpTherionOptions, "Options d'import"),
+                              (self.grpCtReglages, "Réglages")):
             self._ui_plier(groupe, titre)
-        for nom in ("grpTaPlan2Pts", "grpTaPlanNorth", "grpCgVecteur",
-                    "grpCgRaster"):
+        self._ta_plis = {g: self._ui_plier(g, t) for g, t in (
+            (self.grpTaCalc, "④ Réglages du calcul"),
+            (self.grpTaControl, "⑤ Comparer à un levé de référence"))}
+        self.lienCtSynthese = self._ui_plier(
+            self.grpCtSynthese, "Pour une synthèse : faute entre deux "
+            "stations, avant et après, chiffres")
+        for nom in ("grpTaPlanNorth", "grpCgVecteur", "grpCgRaster"):
             g = getattr(self, nom)
             g.installEventFilter(self._ui_suiveur)
             g.setVisible(g.isEnabledTo(g.parentWidget()))

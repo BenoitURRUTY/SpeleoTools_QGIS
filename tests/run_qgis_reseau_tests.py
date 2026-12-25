@@ -128,7 +128,8 @@ assert dlg.btnRunReunir.isEnabled()
 print("✔ réuni, avec la provenance ; rien n'est écrasé")
 
 # ── mettre à jour ───────────────────────────────────────────────────
-dlg.ouvrir_page("tabMiseAJour")
+dlg.ouvrir_page("tabReunir")
+dlg.radioRuCompleter.setChecked(True)
 assert not dlg.btnMjComparer.isEnabled()
 dlg.editMjProjet.setText(b["thconfig"])
 nouveau = suite("plus_recent", [("6", "7", 9.0, 200.0, 5.0),

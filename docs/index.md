@@ -24,16 +24,16 @@ topographies anciennes (plan + coupe → polygonale 3D).
 | [Visualisations MNT](Visualisations_MNT.md) | ombrage, SVF, ouverture, SLRM, VAT pour la prospection |
 | [Convertir une topo](Conversion.md) | Visual Topo, TopoCalc'R, TopoDroid, Compass, Toporobot, Survex, tableurs… vers Therion, et de Therion vers Survex, Compass, Visual Topo |
 | [Import Therion](Import_Therion.md) | shapefiles Therion → GeoPackages découpés, stylés, groupés |
-| [Topo ancienne](Topo_ancienne.md) | reconstruire une polygonale 3D depuis un plan et une coupe papier ; tourner un scan |
+| [Topo ancienne](Topo_ancienne.md) | reprendre une vieille topo selon ce qu'il en reste : fichier, carnet, dessins seuls, ou plan à comparer à la topo |
 
 ### Avancé
 
 | Outil | En deux mots |
 | --- | --- |
 | [Therion](Therion.md) | créer un projet depuis un `.th`, régler le [thconfig](Options_thconfig.md), compiler, charger, contrôler les boucles |
-| [Atlas PDF](Atlas.md) | plan d'ensemble et atlas à feuilleter d'une cavité dessinée dans Therion, avec index et renvois |
-| [Réunir des topos](Reseau.md) | un seul réseau depuis plusieurs relevés : visées communes, contradictions, jonctions |
-| [Mettre à jour un projet](Reseau.md) | ajouter à un projet Therion les visées d'un relevé plus récent, et rien d'autre |
+| [Contrôler un projet](Controle.md) | erreurs de saisie, boucles et fautes probables, jonctions, dessins incomplets, chiffres et graphiques |
+| [Atlas PDF](Atlas.md) | plan d'ensemble, coupe et atlas à feuilleter d'une cavité dessinée dans Therion, avec index et renvois |
+| [Réunir ou compléter](Reseau.md) | un seul réseau depuis plusieurs relevés, ou ajouter à un projet Therion les visées d'un relevé plus récent |
 | [Épaisseur de roche](Epaisseur_roche.md) | distance verticale entre la cavité et la surface |
 | [Coupe de cavité](Coupe_speleo.md) | coupe développée ou projetée, avec le profil du terrain au-dessus |
 

@@ -35,7 +35,8 @@ d'images ne sont pas proposés.
 | Projets Therion : créer, régler, compiler, charger | [Therion.md](Therion.md) |
 | — toutes les options du thconfig | [Options_thconfig.md](Options_thconfig.md) |
 | Convertir un relevé d'un autre logiciel, ou vers un autre logiciel | [Conversion.md](Conversion.md) |
-| Imprimer un plan et un atlas | [Atlas.md](Atlas.md) |
+| Trouver les erreurs d'un projet Therion | [Controle.md](Controle.md) |
+| Imprimer un plan, une coupe, un atlas | [Atlas.md](Atlas.md) |
 | Réunir plusieurs relevés, compléter un projet Therion | [Reseau.md](Reseau.md) |
 | Import des exports Therion | [Import_Therion.md](Import_Therion.md) |
 | Épaisseur de roche | [Epaisseur_roche.md](Epaisseur_roche.md) |
@@ -45,7 +46,7 @@ d'images ne sont pas proposés.
 | Coupe de cavité, avec le terrain | [Coupe_speleo.md](Coupe_speleo.md) |
 | Réorienter des couches (boîte à outils) | [Reorienter.md](Reorienter.md) |
 | Coupe géologique | [Coupe_geologique.md](Coupe_geologique.md) |
-| Topo ancienne (plan + coupe → 3D) | [Topo_ancienne.md](Topo_ancienne.md) |
+| Topo ancienne (fichier, carnet ou dessins) | [Topo_ancienne.md](Topo_ancienne.md) |
 | — calage des scans (guide détaillé) | [Calage.md](Calage.md) |
 | Boîte à outils Processing | [Processing.md](Processing.md) |
 
@@ -120,13 +121,16 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | `therion_tab.py` | onglet Therion |
 | `conversion/` | lecteurs de chaque format, modèle commun, écriture Therion et exports, comparaison de relevés (sans QGIS) |
 | `conversion_tab.py` | page Convertir une topo |
-| `reseau_tab.py` | pages Réunir des topos et Mettre à jour un projet |
+| `reseau_tab.py` | page Réunir ou compléter |
+| `controle/` | contrôle d'un projet : lecture avec les lignes, saisie, boucles, jonctions, dessins, déformation, chiffres (sans QGIS) |
+| `controle_tab.py` | page Contrôler un projet |
 | `atlas/` | plan et atlas en PDF : export et lecture, dessin, étiquettes, découpage en planches |
 | `atlas_tab.py` | page Atlas PDF |
 | `gabarits_therion/` | modèles de projet |
 | `coupe_speleo_core.py`, `coupe_speleo_qgis.py`, `coupe_speleo_style.py` | coupe de cavité : calcul, couches, habillage |
 | `karst_nuage.py`, `karst_nuage_qgis.py` | prospection sur nuage : calcul, puis lecture et couches |
 | `topo_image.py` | rotation d'un scan : calcul et fenêtre |
+| `calage.py`, `calage_fenetre.py` | caler un scan sur des stations ou des points connus : calcul, puis fenêtre |
 | `dessin_reorienter.py` | rotation et miroir d'un dessin |
 | `speleo_utils.py` | calculs sans interface : épaisseur, échantillonnage, visualisations MNT, drapage |
 | `karst_core.py` | calculs de la prospection karstique (sans QGIS, donc testables seuls) |

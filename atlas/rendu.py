@@ -12,9 +12,10 @@ import numpy as np
 from qgis.core import QgsGeometry, QgsPointXY
 from qgis.PyQt import QtGui
 
-from .papier import BLANC, BLEU, ENCRE, GRIS, ROUGE, Qt, Vue, polygone
+from .papier import (BLANC, BLEU, ENCRE, GRIS, ROUGE, QLineF, QPointF, Qt, Vue,
+                     couleur, polygone)
 
-FROID, CHAUD, AIR = (.05, .52, .85), (.88, .12, .08), (.15, .50, .45)
+FROID, CHAUD = (.05, .52, .85), (.88, .12, .08)
 FORME = (.42, .40, .38)
 #: teintes claires, qui laissent lire le noir et ne se confondent pas avec l'eau
 TEINTES = ((1, .895, .72), (.79, .90, .79), (.89, .84, .94), (.99, .955, .70),
@@ -40,7 +41,8 @@ LEGENDE = (
     ("a:sand", "sable"), ("a:flowstone", "coulée stalagmitique"),
     ("entrance", "entrée"), ("continuation", "suite possible"),
     ("air-hiver", "courant d'air en hiver"),
-    ("air-ete", "courant d'air en été"), ("air", "courant d'air"),
+    ("air-ete", "courant d'air en été"), ("air", "courant d'air, saison non notée"),
+    ("intensite", "intensité : 1 à 5 barbules"),
     ("plus", "départ à escalader"), ("moins", "départ à descendre"),
     ("water-flow", "écoulement"), ("spring", "arrivée d'eau"),
     ("sink", "perte d'eau"), ("gradient", "sens de la pente"),
@@ -54,7 +56,11 @@ LEGENDE = (
     ("flowstone", "coulée"), ("crystal", "cristaux"),
     ("anchor", "amarrage"), ("camp", "bivouac"), ("danger", "danger"),
     ("autre", "autre symbole"),
-    ("cote", "cote"), ("puits", "P puits, R ressaut, E escalade"))
+    ("cote", "cote"), ("puits", "P puits, R ressaut, E escalade"),
+    ("ecart", "jonction non raccordée"))
+#: ce qui se voit encore quand les symboles ne sont plus dessinés
+DE_LOIN = {"mur", "mur-presume", "mur-dessous", "nu", "riviere", "entrance",
+           "ecart", "puits"}
 
 #: types de points ramenés à un même dessin
 PAREILS = {
@@ -92,6 +98,30 @@ def genre_symbole(p):
 _CONNUS = {k for k, _ in LEGENDE}
 
 
+#: Symboles UIS, tracés d'après les définitions MetaPost de Therion. UU est son
+#: unité « u », en millimètres.
+UU = 2.6
+TAILLES = {"xs": .5, "s": .7071, "m": 1.0, "l": 1.4142, "xl": 2.0}
+EAU = ((0.0, -0.5), (0.0, -0.41719), (-0.13979, -0.38869), (-0.12, -0.3),
+       (-0.09431, -0.18492), (0.14664, -0.29211), (0.15, -0.15),
+       (0.15363, 0.00424), (-0.09842, -0.11125), (-0.13, 0.0),
+       (-0.16545, 0.12485), (0.03241, 0.11508), (0.08, 0.2),
+       (0.13795, 0.30342), (0.0, 0.39355), (0.0, 0.5))
+
+
+def _bezier(q, P):
+    q.moveTo(*P[0])
+    for i in range(1, len(P) - 2, 3):
+        q.cubicTo(*P[i], *P[i + 1], *P[i + 2])
+
+
+def _pointe(x, y, a, l):
+    """Pointe de flèche : longueur l, ouverture 45°."""
+    return [(x, y)] + [(x - l * math.cos(a + s * math.pi / 8),
+                        y - l * math.sin(a + s * math.pi / 8))
+                       for s in (1, -1)]
+
+
 class Rendu:
     """La carte prête à dessiner : couleurs, zones, inventaire des symboles."""
 
@@ -124,7 +154,10 @@ class Rendu:
         self.fond = {}
         for i, s in c.scraps.items():
             if mode == "altitude":
-                self.fond[i] = self.par_altitude(s["z"])
+                z = s["z"]
+                if c.coupe and s["anneaux"]:
+                    z = (s["boite"][1] + s["boite"][3]) / 2
+                self.fond[i] = self.par_altitude(z)
             else:
                 k = c.groupe(s["survey"]) if c.groupes else c.cle(s["survey"])
                 self.fond[i] = self.teinte.get(k, TEINTES[0])
@@ -179,7 +212,7 @@ class Rendu:
         for L in c.aires.values():
             for a in L:
                 n["a:" + a["type"]] += 1
-        self.non_dessines = collections.Counter()
+        self.non_dessines, forces = collections.Counter(), set()
         for L in c.points.values():
             for p in L:
                 if p["type"] not in MUETS:
@@ -187,6 +220,10 @@ class Rendu:
                     n[g] += 1
                     if g == "autre":
                         self.non_dessines[p["type"]] += 1
+                    elif g.startswith("air"):
+                        forces.add(p["taille"])
+        if len(forces) > 1:
+            n["intensite"] = 1
         if self.nues:
             n["nu"] = len(self.nues)
         return n
@@ -264,7 +301,7 @@ class Rendu:
             for q in c.points.get(i, ()):
                 if q["type"] not in MUETS and v.dedans(q["xy"]):
                     self.symbole(F, *v.P(q["xy"]), genre_symbole(q), q["cap"],
-                                 q["xy"])
+                                 q["xy"], q["taille"])
 
     def _ligne(self, F, v, l, detail, gros):
         t, g = l["type"], l["genre"]
@@ -277,11 +314,10 @@ class Rendu:
                 F.trait(.15)
                 self.barbules(F, Q, .9, .8)
         elif t == "water-flow":
-            F.trait(.28 if detail else .25, BLEU,
-                    (.8, .6) if g in ("conjectural", "intermittent") else None)
-            F.ligne(Q)
-            if detail and np.hypot(*(Q[-1] - Q[0])) > 5:
-                self.fleche_bout(F, Q, 1.6, BLEU)
+            if detail:
+                self.riviere(F, Q, g)
+            else:
+                self.riviere(F, Q, g, 1.7, .07)
         elif not detail:
             return
         elif t == "overhang":
@@ -335,22 +371,131 @@ class Rendu:
             F.segments(A, B)
 
     @staticmethod
-    def fleche(F, x, y, cap, longueur, c, epais=.22, ondule=False):
+    def fleche(F, x, y, cap, longueur, c, epais=.22):
         p, u, L = F.p, F.u, longueur
         p.save()
         p.translate(x * u, y * u)
         p.rotate(cap - 90)
         F.trait(epais, c)
-        if ondule:
-            q = QtGui.QPainterPath()
-            q.moveTo(-L / 2 * u, 0)
-            q.cubicTo(-L / 4 * u, -L / 3.2 * u, 0, L / 3.2 * u, L / 3 * u, 0)
-            p.drawPath(q)
-        else:
-            F.segments([(-L / 2, 0)], [(L / 3, 0)])
+        F.segments([(-L / 2, 0)], [(L / 3, 0)])
         F.fond(c)
         F.forme([(L / 2, 0), (L / 2 - 1.1, -.42), (L / 2 - 1.1, .42)])
         p.restore()
+
+    @staticmethod
+    def _uis(F, x, y, cap, k, chemin, c):
+        """Trace un symbole UIS : liseré blanc, puis le trait. `chemin` est
+        dans l'unité de Therion, flèche vers le nord."""
+        p = F.p
+        p.save()
+        p.translate(x * F.u, y * F.u)
+        p.rotate(cap)
+        p.scale(k * F.u, -k * F.u)
+        for epais, teinte in ((.17, BLANC), (.055, c)):
+            s = QtGui.QPen(couleur(teinte), epais)
+            s.setCapStyle(Qt.RoundCap)
+            s.setJoinStyle(Qt.RoundJoin)
+            p.strokePath(chemin, s)
+
+    def courant_d_air(self, F, x, y, cap, saison="", taille="m", c=ENCRE):
+        """Le nombre de barbules dit l'intensité, de xs (1) à xl (5)."""
+        q = QtGui.QPainterPath(QPointF(0, 1))
+        q.lineTo(0, -.8)
+        for m in (1, -1):
+            _bezier(q, [(-.2 * m, .65), (-.06287 * m, .6999), (0, .84993),
+                        (0, 1)])
+        for i in range(1, round(3 + 2 * math.log2(TAILLES[taille])) + 1):
+            q.moveTo(0, .2 * i - 1)
+            q.lineTo(.2, .2 * i - 1.2)
+        self._uis(F, x, y, cap, UU, q, c)
+        if saison:
+            p, s = F.p, QtGui.QPen(couleur(c), .055)
+            s.setCapStyle(Qt.RoundCap)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QtGui.QBrush(Qt.white))
+            p.drawEllipse(QPointF(0, .05), .3, .3)
+            p.setPen(s)
+            p.drawLines([QLineF(-.1732, -.05, .1732, .15),
+                         QLineF(.1732, -.05, -.1732, .15),
+                         QLineF(0, -.15, 0, .25)])
+            if saison == "summer":
+                p.setPen(Qt.NoPen)
+                p.drawEllipse(QPointF(0, .05), .15, .15)
+                p.setPen(s)
+                p.drawEllipse(QPointF(0, .05), .1, .1)
+        F.p.restore()
+
+    def ecoulement(self, F, x, y, cap, taille="m"):
+        q = QtGui.QPainterPath()
+        _bezier(q, EAU)
+        self._uis(F, x, y, cap, UU * TAILLES[taille], q, BLEU)
+        F.p.setPen(Qt.NoPen)
+        F.p.setBrush(QtGui.QBrush(couleur(BLEU)))
+        F.p.drawPolygon(polygone(_pointe(0, .5, math.pi / 2, .32)))
+        F.p.restore()
+
+    @staticmethod
+    def riviere(F, Q, genre="permanent", u=None, epais=.045):
+        """Une rivière ondule, tous les u/2 le long de son tracé, avec une
+        pointe au bout : le symbole UIS de Therion."""
+        u = u or UU
+        d = np.r_[0, np.cumsum(np.hypot(*np.diff(Q, axis=0).T))]
+        L = d[-1]
+        if L <= 0:
+            return
+        pas = .5 * u
+        n = max(1, int(round(L / pas)))
+        t, e = np.linspace(0, L, n + 1), min(L / 50, .2 * pas)
+
+        def en(s):
+            return np.column_stack([np.interp(s, d, Q[:, 0]),
+                                    np.interp(s, d, Q[:, 1])])
+        X = en(t)
+        D = en(np.clip(t + e, 0, L)) - en(np.clip(t - e, 0, L))
+        A = np.arctan2(D[:, 1], D[:, 0])
+        g = np.random.RandomState(int(abs(L * 97)) % 99991)
+        z = np.radians(50 + 15 * np.clip(g.normal(size=n + 1), -1.5, 1.5))
+        z[-1] = 0
+        s = np.where(np.arange(n) % 2, -1, 1)
+        a, b = A[:-1] + s * z[:-1], A[1:] - s * z[1:]
+        V = X[1:] - X[:-1]
+        l, w = np.hypot(*V.T), np.arctan2(V[:, 1], V[:, 0])
+
+        def bras(q):
+            q = np.abs((q + np.pi) % (2 * np.pi) - np.pi)
+            return .7 / (1 + np.cos(np.minimum(q, 1.5))) * l
+        f, j = bras(a - w), bras(b - w)
+        P1 = F.points(X[:-1] + f[:, None] * np.column_stack([np.cos(a),
+                                                             np.sin(a)]))
+        P2 = F.points(X[1:] - j[:, None] * np.column_stack([np.cos(b),
+                                                            np.sin(b)]))
+        P = F.points(X)
+        q = QtGui.QPainterPath(QPointF(*P[0]))
+        for c1, c2, fin in zip(P1.tolist(), P2.tolist(), P[1:].tolist()):
+            q.cubicTo(*c1, *c2, *fin)
+        F.trait(epais * u, BLEU, {"conjectural": (.05 * u, .2 * u),
+                                  "intermittent": (.3 * u, .2 * u)}.get(genre))
+        F.p.drawPath(q)
+        F.fond(BLEU)
+        F.forme(_pointe(*X[-1], A[-1], .42 * u))
+
+    def jonction_ouverte(self, F, v, a, b, texte, s=1.0, ou=(.3, .7)):
+        """Trait rouge entre deux stations qui devraient coïncider."""
+        a, b = v.P(a), v.P(b)
+        F.trait(.45 * s, ROUGE, (2.4 * s, 1.5 * s))
+        F.ligne([a, b])
+        F.trait(.35 * s, ROUGE)
+        F.fond(BLANC, garder=True)
+        F.cercle(*a, .9 * s)
+        F.cercle(*b, .9 * s)
+        t = math.atan2(a[1] - b[1], b[0] - a[0])
+        t = (t + math.pi / 2) % math.pi - math.pi / 2
+        # au tiers du trait, pour rester lisible sur deux planches
+        for f in ou if np.hypot(*(b - a)) > 12 else (.5,):
+            x, y = a + (b - a) * f
+            F.ecrire(texte, x - 1.2 * s * math.sin(t),
+                     y - 1.2 * s * math.cos(t), 8.5 * s, ROUGE, gras=True,
+                     cale="c", halo=.7, angle=t)
 
     def fleche_bout(self, F, Q, longueur, c, epais=.22):
         d = Q[-1] - Q[max(0, len(Q) - 4)]
@@ -379,7 +524,7 @@ class Rendu:
             F.forme(np.column_stack([cx + q * np.cos(a),
                                      cy + .8 * q * np.sin(a)]))
 
-    def symbole(self, F, x, y, g, cap=0.0, xy=(0, 0)):
+    def symbole(self, F, x, y, g, cap=0.0, xy=(0, 0), taille="m"):
         """Un symbole ponctuel, centré en (x, y) millimètres."""
         graine = int(abs(xy[0] * 10 + xy[1] * 7)) % 99991
         F.trait(.16)
@@ -394,10 +539,11 @@ class Rendu:
             F.fond(ROUGE, garder=True)
             F.forme(T @ R + (x, y))
         elif g in ("air", "air-hiver", "air-ete"):
-            self.fleche(F, x, y, cap, 4.2, {"air": AIR, "air-hiver": FROID,
-                                           "air-ete": CHAUD}[g], .26, True)
+            saison, c = {"air": ("", ENCRE), "air-hiver": ("winter", FROID),
+                         "air-ete": ("summer", CHAUD)}[g]
+            self.courant_d_air(F, x, y, cap, saison, taille, c)
         elif g == "water-flow":
-            self.fleche(F, x, y, cap, 3, BLEU, .25)
+            self.ecoulement(F, x, y, cap, taille)
         elif g in ("spring", "sink"):
             self.fleche(F, x, y, cap, 3, BLEU, .25)
             F.trait(.25, BLEU)
@@ -468,10 +614,12 @@ class Rendu:
             F.forme([(x, y - .8), (x + .8, y), (x, y + .8), (x - .8, y)])
 
     # ── légende ─────────────────────────────────────────────────────
-    def legende(self, genres=()):
-        """Ce qu'il faut expliquer, rien d'autre. `genres` : étiquettes."""
+    def legende(self, genres=(), detail=True):
+        """Ce qu'il faut expliquer, rien d'autre. `genres` : étiquettes ;
+        `detail` : False sur un plan où les symboles ne sont pas dessinés."""
         return [(k, t) for k, t in LEGENDE
-                if self.presents.get(k) or k in genres]
+                if (self.presents.get(k) or k in genres)
+                and (detail or k in DE_LOIN or k.startswith("a:"))]
 
     def dessiner_legende(self, F, entrees, x, y, largeur, colonnes, pas,
                          corps):
@@ -503,6 +651,12 @@ class Rendu:
                 True, .30)
         elif k in ("plus", "moins"):
             self.signe(F, x + 5, y, k == "plus")
+        elif k == "ecart":
+            F.trait(.45, ROUGE, (2.4, 1.5))
+            F.ligne(Q)
+        elif k == "intensite":
+            for d, t in ((1.6, "xs"), (5, "m"), (8.4, "xl")):
+                self.courant_d_air(F, x + d, y, 0, "", t)
         elif k == "cote":
             F.ecrire(self.exemple_cote, x + 5, y + .9, corps, ROUGE, cale="c")
         elif k == "puits":
@@ -554,3 +708,12 @@ def quadrillage(F, v, pas):
     F.trait(.12, (.4, .4, .4), alpha=.55)
     F.segments(q - (1.3, 0), q + (1.3, 0))
     F.segments(q - (0, 1.3), q + (0, 1.3))
+
+
+def niveaux(F, v, pas):
+    """Lignes d'altitude d'une coupe."""
+    for z in np.arange(math.ceil(v.b[1] / pas) * pas, v.b[3], pas):
+        x, y = v.P((v.b[0], z))
+        F.trait(.1, (.5, .5, .5), alpha=.5)
+        F.ligne([(x, y), (x + v.w, y)])
+        F.ecrire("%d m" % z, x + 1.5, y - 1, 7, GRIS)

@@ -206,7 +206,7 @@ def ranger(T, th):
     return sorted(T, key=lambda t: (-round(t[1] / (th * .55)), t[0]))
 
 
-def bandes(w, h, W, H, ecart=17.0, recouvrement=.04):
+def bandes(w, h, W, H, ecart=17.0, recouvrement=.04, maxi=4):
     """Couper un réseau long pour bien remplir une feuille.
 
     `w`, `h` : mètres ; `W`, `H` : millimètres. Rend `(échelle, n, sens)` ;
@@ -214,7 +214,7 @@ def bandes(w, h, W, H, ecart=17.0, recouvrement=.04):
     est, l'une sous l'autre. Une bande de plus doit gagner 15 %.
     """
     mieux = None
-    for n in range(1, 5):
+    for n in range(1, maxi + 1):
         long = (1 + (n - 1) * recouvrement) / n
         for sens in ("ns", "oe") if n > 1 else ("ns",):
             if sens == "ns":

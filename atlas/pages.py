@@ -15,7 +15,8 @@ from . import liens, planches
 from .lecture import ErreurAtlas
 from .papier import (BLANC, FORMATS, GRIS, PT, ROUGE, Feuille, Vue,
                      police_conseillee)
-from .rendu import Rendu, barre, longueur_barre, nord, quadrillage
+from .rendu import (Rendu, barre, longueur_barre, niveaux, nord,
+                    quadrillage)
 
 ECHELLES = (100, 200, 250, 500, 750, 1000, 1500, 2000, 2500, 4000, 5000, 7500,
             10000, 15000, 20000, 25000, 50000, 100000)
@@ -26,7 +27,9 @@ MOIS = ("janvier février mars avril mai juin juillet août septembre octobre "
 
 #: Tout ce qui se choisit. Gardé dans un fichier à côté des PDF.
 DEFAUTS = dict(
-    titre="", lieu="", auteurs="", credit="", police="", couleurs="reseau",
+    titre="", lieu="", auteurs="", credit="", note="", police="",
+    couleurs="reseau", ecarts="", coupe=False, coupe_format="auto",
+    coupe_echelle=0,
     plan=True, plan_format="auto", plan_echelle=0,
     atlas=True, atlas_format="A4", atlas_echelle=0, garder=True, planches=None)
 
@@ -61,7 +64,8 @@ class Ouvrage:
     """Ce que le plan et l'atlas ont en commun."""
 
     def __init__(self, carte, reglages, relief=None, dire=lambda _t: None,
-                 avancer=lambda _i, _n: None, arreter=lambda: False):
+                 avancer=lambda _i, _n: None, arreter=lambda: False,
+                 ecarts=()):
         self.c = carte
         self.r = dict(DEFAUTS, **reglages)
         self.r["titre"] = (self.r["titre"].strip() or carte.titre
@@ -76,6 +80,14 @@ class Ouvrage:
         if cotes:
             self.rendu.exemple_cote = cotes[0]
         self.hors_cadre = []
+        #: jonctions franchies mais non raccordées : [(xy, xy, texte)]
+        self.ecarts = list(ecarts)
+        if self.ecarts:
+            self.rendu.presents["ecart"] = len(self.ecarts)
+            # les longues flèches qu'on dessinait à leur place
+            for i, L in carte.lignes.items():
+                carte.lignes[i] = [l for l in L if l["type"] != "arrow" or
+                                   np.hypot(*(l["p"][0] - l["p"][-1])) < 60]
         self.perdues = []
 
     def pause(self):
@@ -105,11 +117,12 @@ class Ouvrage:
                     None if uni else teinte.get(g)))
                 R += [("cavite", c.cavites[k]["titre"],
                        c.cavites[k]["longueur"], c.cavites[k]["denivele"],
-                       None) for k in L]
+                       None) for k in L if c.cavites[k]["longueur"]]
         else:
             R = [("cavite", q["titre"], q["longueur"], q["denivele"],
                   None if uni else teinte.get(k)) for k, q in sorted(
-                      c.cavites.items(), key=lambda q: -q[1]["longueur"])]
+                      c.cavites.items(), key=lambda q: -q[1]["longueur"])
+                 if q["longueur"]]
         return R
 
     def tableau(self, F, lignes, x, y, w, corps):
@@ -190,14 +203,14 @@ class Ouvrage:
     _CORPS = {"A0": (12.6, 66, 22), "A1": (10.5, 48, 18), "A2": (9, 36, 15),
               "A3": (7.5, 26, 12), "A4": (6.4, 19, 9)}
 
-    def _essai_plan(self, F, nom, paysage):
+    def _essai_plan(self, F, nom, paysage, detail):
         """Dimensions d'un plan sur ce format : tout sauf l'échelle."""
         corps, titre, M = self._CORPS[nom]
         pw, ph = FORMATS[nom][::-1] if paysage else FORMATS[nom]
         tete = M + titre * PT * .75 + titre * .36 * PT * 1.9 + 3
         W = pw - 2 * M
         for _ in range(24):
-            bas = self._bas_de_plan(F, None, M, 0, W, corps)
+            bas = self._bas_de_plan(F, None, M, 0, W, corps, detail)
             if bas < ph * .36 or corps < 4.8:
                 break
             corps *= .95
@@ -205,12 +218,12 @@ class Ouvrage:
         return dict(nom=nom, pw=pw, ph=ph, M=M, corps=corps, titre=titre,
                     haut=haut, W=W, H=ph - haut - bas - M - 5, bas=bas)
 
-    def _bas_de_plan(self, F, den, x, y, W, corps):
+    def _bas_de_plan(self, F, den, x, y, W, corps, detail=True):
         """Tableau, légende, auteurs. `den` None : mesure seulement."""
         k = corps * PT
         tete = 1.35 * corps
         lignes = self.lignes_tableau()
-        L = self.rendu.legende(self.genres)
+        L = self.rendu.legende(self.genres, detail)
         ecart = .03 * W
         # un long tableau se coupe en deux colonnes
         blocs = [lignes]
@@ -239,7 +252,8 @@ class Ouvrage:
                 ", ".join(self.hors_cadre),
                 " (voir l’atlas)" if self.r["atlas"] else "", notes)
         auteurs = self.r["auteurs"].strip()
-        texte = (auteurs + "\n" if auteurs else "") + notes
+        texte = "\n".join(q for q in (auteurs, self.r["note"].strip(),
+                                      notes) if q)
         corps_a = corps * .88
         h_barre = 15 * corps / 9
         h = max(h_legende + h_barre,
@@ -263,12 +277,15 @@ class Ouvrage:
             self.altitudes(F, x2, yb, min(w2, 70 * corps / 9), corps * .85)
             yb += 12
         s = corps / 9
-        nord(F, x2 + 4 * s, yb + 8 * s, .9 * s)
+        if not self.c.coupe:
+            nord(F, x2 + 4 * s, yb + 8 * s, .9 * s)
         m = longueur_barre(den, min(w2 * .5, 90 * s))
         barre(F, x2 + 13 * s, yb + 1 * s, den, m, corps * .85)
-        t = "1/%d · %s" % (den, self.projection())
+        t = "1/%d · %s" % (den, "coupe développée" if self.c.coupe
+                           else self.projection())
         if self._maille_plan:
-            t += " · quadrillage de %d m" % self._maille_plan
+            t += (" · altitudes tous les %d m" if self.c.coupe
+                  else " · quadrillage de %d m") % self._maille_plan
         if self.relief is not None:
             t += " · courbes tous les %d m" % self.relief.pas_courbes(den)[0]
         F.paragraphe(t, x2 + 13 * s, yb + 9.5 * s, w2 - 13 * s, corps * .85)
@@ -284,6 +301,8 @@ class Ouvrage:
         fait, et on le dit sur la feuille.
         """
         tout = self.c.emprise()
+        if self.c.coupe:
+            return self._choisir_plan(F, tout)
         erreur = None
         try:
             m = self._choisir_plan(F, tout)
@@ -319,25 +338,28 @@ class Ouvrage:
             self.c.cavites[k]["titre"] for k in noms if k in self.c.cavites)
 
     def _choisir_plan(self, F, emprise):
-        r = self.r
+        quoi = "coupe" if self.c.coupe else "plan"
+        format_ = self.r[quoi + "_format"]
+        echelle = self.r[quoi + "_echelle"]
         x0, y0, x1, y1 = emprise
         w, h = max(x1 - x0, 5.0), max(y1 - y0, 5.0)
         grand = max(w, h)
-        vise = r["plan_echelle"] or next(
+        vise = echelle or next(
             e for limite, e in ((100, 200), (300, 500), (800, 1000), (2000, 2000),
                                 (6000, 2500), (15000, 5000), (1e12, 10000))
             if grand <= limite)
-        noms = [r["plan_format"]] if r["plan_format"] in FORMATS \
+        noms = [format_] if format_ in FORMATS \
             else ["A4", "A3", "A2", "A1", "A0"]
         self._maille_plan = 0
         for nom in noms:
             essais = []
             for paysage in (False, True):
-                m = self._essai_plan(F, nom, paysage)
+                m = self._essai_plan(F, nom, paysage, vise <= DETAIL)
                 if m["H"] < 30:
                     continue
                 ecart = m["W"] * .02 + 3
-                b = planches.bandes(w * 1.04, h * 1.04, m["W"], m["H"], ecart)
+                b = planches.bandes(w * 1.04, h * 1.04, m["W"], m["H"], ecart,
+                                    maxi=1 if self.c.coupe else 4)
                 essais.append((echelle_ronde(b[0]), b[1], b[0], m, b,
                                ecart))
             if not essais:
@@ -346,21 +368,23 @@ class Ouvrage:
             if den <= vise or nom == noms[-1]:
                 break
         if not essais:
-            raise ErreurAtlas("Cette feuille est trop petite pour ce plan.")
-        if r["plan_echelle"]:
-            if den > r["plan_echelle"]:
+            raise ErreurAtlas("Cette feuille est trop petite.")
+        if echelle:
+            if den > echelle:
                 raise ErreurAtlas(
-                    "Au 1/%d, le plan ne tient pas sur une feuille %s. Il y "
-                    "tient au 1/%d." % (r["plan_echelle"], nom, den))
-            den = r["plan_echelle"]
+                    "Au 1/%d, %s ne tient pas sur une feuille %s. Cela tient "
+                    "au 1/%d." % (echelle, "la coupe" if self.c.coupe
+                                  else "le plan", nom, den))
+            den = echelle
         m.update(den=den, n=b[1], sens=b[2], ecart=ecart,
                  emprise=(x0 - .02 * w, y0 - .02 * h,
                           x1 + .02 * w, y1 + .02 * h))
         return m
 
     def plan(self, chemin):
-        """Écrit le plan d'ensemble. Rend un résumé."""
-        self.dire("Plan d'ensemble…")
+        """Écrit le plan d'ensemble, ou la coupe si la carte en est une. Rend
+        un résumé."""
+        self.dire("Coupe développée…" if self.c.coupe else "Plan d'ensemble…")
         resume = {}
 
         def faire(essai):
@@ -371,7 +395,8 @@ class Ouvrage:
             finally:
                 brouillon.fin()
             F = Feuille.pdf(essai, m["pw"], m["ph"], self.r["police"],
-                            "%s – plan" % self.r["titre"])
+                            "%s – %s" % (self.r["titre"], "coupe"
+                                          if self.c.coupe else "plan"))
             try:
                 resume.update(self._dessiner_plan(F, m))
             finally:
@@ -392,13 +417,16 @@ class Ouvrage:
         ys = yt + m["titre"] * .36 * PT * 1.75
         F.ecrire(r["titre"], M, yt, corps, gras=True)
         F.ecrire("  ·  ".join(x for x in (
-            r["lieu"].strip(), "plan au 1/%d" % den) if x), M, ys,
+            r["lieu"].strip(), "%s au 1/%d" % (
+                "coupe développée" if self.c.coupe else "plan", den)) if x),
+            M, ys,
             m["titre"] * .36, GRIS)
         F.ecrire(n1, pw - M, yt, m["titre"] * .5, gras=True, cale="d")
         F.ecrire(n2, pw - M, ys, m["titre"] * .27, GRIS, cale="d")
         F.trait(.5 if pw > 500 else .3)
         F.ligne([(M, m["haut"] - 3), (pw - M, m["haut"] - 3)])
-        self._maille_plan = int(max(10, longueur_barre(den, 80)))
+        self._maille_plan = int(max(5, longueur_barre(
+            den, 45 if self.c.coupe else 80)))
         detail = den <= DETAIL
         V = [Vue(x, y, den, a, b, w, h) for x, y, a, b, w, h in
              planches.cadres(m["emprise"], den, m["n"], m["sens"], M,
@@ -409,7 +437,8 @@ class Ouvrage:
             self.avancer(i, len(V))
             if self.relief is not None:
                 self.relief.dessiner(F, v)
-            quadrillage(F, v, self._maille_plan)
+            (niveaux if self.c.coupe else quadrillage)(F, v,
+                                                       self._maille_plan)
             self.rendu.dessiner(F, v, detail)
             obstacles = []
             for q in self.entrees_visibles(v):
@@ -425,16 +454,25 @@ class Ouvrage:
                 .062, 2.2)
             et.ecrire(F, posees, .7)
             poses += len(posees)
-            self.perdues += [("plan", e["t"]) for e in perdues]
+            self.perdues += [("coupe" if self.c.coupe else "plan", e["t"])
+                             for e in perdues]
+            self._ecarts(F, v, 1.1, (.5,))
             F.trait(.35)
             F.cadre(v.ox, v.oy, v.w, v.h)
         if len(V) > 1:
             self._raccords(F, V, m["sens"])
         self._bas_de_plan(F, den, M, m["haut"] + m["H"] + 5, m["W"],
-                          m["corps"])
+                          m["corps"], detail)
         self.avancer(1, 1)
         return dict(format=m["nom"], echelle=den, bandes=m["n"],
                     etiquettes=poses)
+
+    def _ecarts(self, F, v, s=1.0, ou=(.3, .7)):
+        F.p.save()
+        F.restreindre(v.ox, v.oy, v.w, v.h)
+        for a, b, texte in self.ecarts:
+            self.rendu.jonction_ouverte(F, v, a, b, texte, s, ou)
+        F.p.restore()
 
     @staticmethod
     def _raccords(F, V, sens):
@@ -910,10 +948,12 @@ class Ouvrage:
                         "continuation", "entrance", "air-draught",
                         "water-flow", "narrow-end", "dig", "breakdown-choke"):
                     x, y = v.P(q["xy"])
-                    ob.append((x - 1.4, y - 1.4, x + 1.4, y + 1.4))
+                    d = 2.2 if q["type"] == "air-draught" else 1.4
+                    ob.append((x - d, y - d, x + d, y + d))
         posees, perdues = et.placer(
             F, v, self.noms, et.Couverture(self.rendu, v), 1.0, 18, ob)
         et.ecrire(F, posees, .6)
+        self._ecarts(F, v)
         self.perdues_atlas += len(perdues)
         self.perdues += [(self.page, e["t"].replace("\n", " "))
                          for e in perdues]

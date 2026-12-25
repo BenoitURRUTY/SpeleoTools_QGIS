@@ -13,18 +13,19 @@ partie se lit seule : allez droit à celle qu'il vous faut.
 | un MNT | repérer dolines, gouffres et ruptures de pente | [Traitement MNT](#traitement-mnt) |
 | un fichier Visual Topo, TopoCalc'R, TopoDroid, Compass, un vieux tableau… | le passer en Therion | [Convertir une topo](#convertir-une-topo) |
 | un relevé ou un projet Therion | l'envoyer à quelqu'un qui a Survex, Compass ou Visual Topo | [Convertir une topo](#envoyer-à-un-autre-logiciel) |
-| plusieurs relevés d'un même réseau | en faire un seul, sans doublon | [Réunir des topos](Reseau.md) |
-| un projet Therion et un relevé plus récent | ajouter ce qui manque | [Mettre à jour un projet](Reseau.md) |
+| plusieurs relevés d'un même réseau | en faire un seul, sans doublon | [Réunir ou compléter](Reseau.md) |
+| un projet Therion et un relevé plus récent | ajouter ce qui manque | [Réunir ou compléter](Reseau.md) |
 | un dossier exporté par Therion | voir la cavité sur la carte | [Import Therion](#import-therion) |
+| un projet Therion | y trouver les erreurs | [Contrôler un projet](Controle.md) |
 | un projet Therion dessiné | imprimer un plan et un atlas | [Atlas PDF](Atlas.md) |
-| un vieux plan et sa coupe, sur papier | en tirer une polygonale 3D | [Topo ancienne](#topo-ancienne) |
+| une vieille topo sur papier : carnet, plan, coupe | la reprendre | [Topo ancienne](#topo-ancienne) |
 | un scan couché, à l'envers ou penché | le remettre droit | [Topo ancienne, Tourner…](#un-scan-couché-ou-penché--tournez-le) |
 | un relevé `.th` | faire le projet de bout en bout | [Projet Therion](#un-projet-therion-complet) |
 
 ## Installer et ouvrir
 
 Il faut QGIS 3.22 ou plus récent. Dans QGIS : `Extensions → Installer/Gérer les
-extensions → Installer depuis un ZIP`, choisissez `SpeleoTools_1.12.zip`, puis cliquez
+extensions → Installer depuis un ZIP`, choisissez `SpeleoTools_1.14.zip`, puis cliquez
 sur l'icône SpeleoTools de la barre d'outils.
 
 Avant de commencer, réglez le **système de coordonnées du projet** (en bas à droite de
@@ -198,9 +199,37 @@ et QGIS peut bloquer les fichiers ouverts.
 
 ## Topo ancienne
 
-**À quoi ça sert.** Tirer une polygonale 3D d'un plan et d'une coupe sur papier, quand le
-carnet de mesures est perdu. Vous retracez le cheminement sur les deux dessins, le plugin
-lit l'altitude de chaque station sur la coupe.
+**À quoi ça sert.** Reprendre une vieille topo. La page demande d'abord ce que vous en avez :
+
+| Vous avez… | Ce que fait le plugin |
+| --- | --- |
+| un fichier d'un ancien logiciel | il ouvre [Convertir une topo](#convertir-une-topo) |
+| un carnet de mesures | il crée un tableau vierge : recopiez une visée par ligne, puis convertissez-le |
+| un plan, et ses mesures déjà dans Therion | il superpose les deux |
+| un plan et une coupe, sans les mesures | il reconstruit une polygonale 3D |
+
+Le tableau vierge a une feuille « Mode d'emploi » : grades, topofil, antennes. Ses colonnes de
+stations sont en format texte, pour qu'Excel ne change pas « 1-21 » en « 21-janv ».
+
+### Superposer un plan et la topo
+
+![La polygonale posée sur un ancien plan](images/superposer.png)
+
+1. Choisissez le **projet Therion** (`.thconfig`) et le **plan scanné**, puis **Superposer…**.
+2. Cliquez sur le scan une station dont vous lisez le nom, tapez ce nom, Entrée. La roulette
+   grossit, glisser déplace.
+3. Dès la deuxième, la polygonale apparaît et le nom de la station la plus proche est proposé.
+   Cliquez-en trois ou plus, bien écartées.
+4. Lisez l'**écart** de chacune, en mètres. En rouge, celle qui contredit les autres : un clic à
+   côté, un mauvais nom, ou une vraie divergence.
+5. **Placer le scan sur la carte**, ou **Enregistrer l'image**.
+
+Le plan n'est jamais déformé : ce qui dépasse est une vraie différence.
+
+### Un plan et une coupe, sans les mesures
+
+Vous retracez le cheminement sur les deux dessins, le plugin lit l'altitude de chaque station
+sur la coupe.
 
 **Il vous faut** :
 
@@ -208,7 +237,8 @@ lit l'altitude de chaque station sur la coupe.
 - la **coupe** scannée, avec sa barre d'échelle ;
 - les **coordonnées et l'altitude de l'entrée**.
 
-Dans la page, on descend de haut en bas : Cavité, ① à ⑤.
+Choisissez **Un plan et une coupe, sans les mesures**, puis descendez de haut en bas : Cavité,
+① à ⑤. Les étapes ④ et ⑤ sont repliées, on s'en passe le plus souvent.
 
 ### Un scan couché ou penché ? Tournez-le
 

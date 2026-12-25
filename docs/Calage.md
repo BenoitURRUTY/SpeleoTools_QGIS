@@ -44,7 +44,7 @@ Ces valeurs sont conservées dans les métadonnées de la reconstruction.
 | Méthode | Ce qu'il faut sur le document | Ce qu'elle détermine | À utiliser quand |
 | --- | --- | --- | --- |
 | Déjà géoréférencé | Plusieurs amers identifiables sur le terrain | tout (selon la transformation choisie dans le Géoréférenceur) | Le document porte un quadrillage ou plusieurs points connus, ou il faut absorber des déformations |
-| 2 points connus | 2 points identifiables dont on connaît X et Y | échelle + rotation + position | Deux entrées levées au GNSS, ou une entrée et un point remarquable coté |
+| Stations ou points connus | 2 points identifiables ou plus, dont on connaît la position | échelle + rotation + position | Deux entrées levées au GNSS, ou une entrée et un point remarquable coté |
 | Entrée + échelle + nord | 1 entrée connue, une barre d'échelle, une flèche nord | échelle (barre), rotation (flèche), position (entrée) | Cas le plus courant des topos publiées : une seule entrée connue |
 
 ### 2.2 Méthode A — scan déjà géoréférencé
@@ -68,16 +68,24 @@ Choix de la transformation dans le Géoréférenceur :
 
 Exporter en GeoTIFF, puis choisir **Déjà géoréférencé** et **Charger**.
 
-### 2.3 Méthode B — deux points de coordonnées connues
+### 2.3 Méthode B — stations ou points de coordonnées connues
 
-On clique deux points sur le scan et on saisit leurs coordonnées. La similitude
-passant exactement par ces deux points est calculée : elle en déduit à la fois
-l'échelle et l'orientation, aucune barre d'échelle ni flèche nord n'est nécessaire.
+**Cliquer les points sur le scan…** ouvre une fenêtre avec l'image. On clique un point, puis on
+dit lequel c'est :
 
-Bons candidats : deux entrées levées au GNSS différentiel, une entrée et une borne ou
-un point coté reporté sur le plan, deux angles d'un cadre de coordonnées.
+- le nom d'une **station** d'une couche de points chargée dans QGIS (`Stations 3D` de l'import
+  Therion, entrées d'un inventaire…) ;
+- ou ses **coordonnées** `X Y`, dans le système du projet.
 
-**Précision.** L'orientation est fixée par la direction entre les deux points : une
+Deux points suffisent : la similitude passe exactement par eux et donne à la fois l'échelle et
+l'orientation, sans barre d'échelle ni flèche nord. **À partir de trois**, elle est calculée par
+moindres carrés et la fenêtre donne l'écart de chaque point, en mètres ; à partir de quatre,
+celui qui contredit les autres est désigné. **Caler le plan avec ces points** applique le calage.
+
+Bons candidats : des entrées levées au GNSS différentiel, une borne ou un point coté reporté sur
+le plan, deux angles d'un cadre de coordonnées.
+
+**Précision.** Avec deux points, l'orientation est fixée par la direction entre eux : une
 erreur de pointé ε sur une base de longueur D produit une erreur angulaire d'environ
 `ε / D` radians, qui se propage ensuite sur tout le réseau.
 

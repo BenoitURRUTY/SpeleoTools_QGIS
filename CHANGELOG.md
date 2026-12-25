@@ -1,5 +1,52 @@
 # Journal des versions
 
+## 1.14
+
+Une version pour simplifier : 13 pages au lieu de 14, et moins de choses sur chacune.
+
+### Changé
+
+- **Topo ancienne** commence par une question, *Qu'avez-vous ?*, et ne montre que la suite utile :
+  un fichier d'ancien logiciel, un carnet, un plan et une coupe sans mesures, ou un plan dont les
+  mesures sont déjà dans Therion.
+- **Réunir des topos** et **Mettre à jour un projet** ne font plus qu'une page, **Réunir ou
+  compléter**.
+- **Contrôler un projet** : un fichier à choisir et un bouton. Les réglages et les outils de
+  synthèse sont repliés.
+- Le calage « 2 points de coordonnées connues » devient **Stations ou points de coordonnées
+  connues** : autant de points que l'on veut, avec l'écart de chacun.
+
+### Nouveau
+
+- **Superposer un ancien plan et la topo** (Topo ancienne) : la polygonale calculée par Therion se
+  pose sur le scan. L'écart est donné en mètres à chaque station cliquée, et un clic ou un nom
+  faux est désigné. Le scan peut ensuite aller sur la carte.
+- **Tableau vierge** pour recopier un carnet, que « Convertir une topo » relit sans réglage.
+
+## 1.13
+
+### Nouveau
+
+- **Contrôler un projet** (Avancé), d'après la boîte à outils topo : trouve les erreurs d'un projet
+  Therion, sans rien y modifier.
+  - *Saisie* : unités, dates, visées en double, séries recopiées, topofil, fichiers oubliés,
+    entrées et galeries comparées au MNT.
+  - *Boucles* : pour chaque mauvaise boucle, les fautes de carnet qui l'expliqueraient, avec le
+    fichier et la ligne.
+  - *Jonctions* : chaque cavité recalculée depuis sa seule entrée.
+  - *Faute* entre deux stations ou deux entrées au choix.
+  - *Dessins* : ce qui manque, et ce qu'une modification a déformé.
+  - *Chiffres* : tableau par cavité, rose des directions, étagement.
+- **Atlas PDF** : coupe développée ; symboles UIS pour l'air et l'eau, avec l'intensité ; jonctions
+  non raccordées en rouge ; note libre ; une cavité levée en morceaux n'a plus qu'une couleur.
+
+### Corrigé
+
+- **Lecture Therion et Survex** : l'unité `mils` vaut un grade, comme dans ces deux logiciels.
+  Elle était lue comme un mil d'artillerie.
+- **Atlas PDF** : la légende d'un plan à petite échelle ne montre plus des symboles qui n'y sont
+  pas dessinés.
+
 ## 1.12
 
 ### Nouveau

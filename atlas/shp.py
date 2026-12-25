@@ -10,7 +10,7 @@ import struct
 import numpy as np
 
 
-def _table(chemin, encodage):
+def _table(chemin, encodage, textes=()):
     with open(chemin, "rb") as f:
         brut = f.read()
     n, entete, taille = struct.unpack("<IHH", brut[4:12])
@@ -26,7 +26,7 @@ def _table(chemin, encodage):
         q = {}
         for nom, genre, a, t in champs:
             v = ligne[a:a + t].strip(b" \0")
-            if genre in "NF":
+            if genre in "NF" and nom not in textes:
                 try:
                     q[nom] = float(v)
                 except ValueError:
@@ -65,9 +65,12 @@ def _formes(chemin):
     return sortie
 
 
-def lire(chemin, encodage="utf-8"):
-    """`[(attributs, [tableau de points par partie])]`, ou [] sans fichier."""
+def lire(chemin, encodage="utf-8", textes=()):
+    """`[(attributs, [tableau de points par partie])]`, ou [] sans fichier.
+
+    `textes` : champs à rendre tels qu'ils sont écrits, même numériques.
+    """
     base = os.path.splitext(chemin)[0]
     if not os.path.isfile(base + ".shp") or not os.path.isfile(base + ".dbf"):
         return []
-    return list(zip(_table(base + ".dbf", encodage), _formes(base + ".shp")))
+    return list(zip(_table(base + ".dbf", encodage, textes), _formes(base + ".shp")))

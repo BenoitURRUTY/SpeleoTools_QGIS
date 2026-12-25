@@ -3,11 +3,15 @@
 SpeleoTools — Onglet « Topo ancienne » (numérisation de topographies
 historiques : plan + coupe → polygonale 3D).
 
+La page demande d'abord ce que l'on a (fichier, carnet, dessins seuls, plan avec
+ses mesures) et ne montre que la suite utile. Ce qui suit concerne les dessins
+seuls.
+
 Flux de travail
 ---------------
 1. Charger le scan du PLAN, le caler :
      - déjà géoréférencé, ou
-     - 2 points connus (clic + coordonnées), ou
+     - stations ou points connus (fenêtre de calage), ou
      - entrée connue + barre d'échelle + flèche nord (+ déclinaison).
 2. Charger le scan de la COUPE (développée ou projetée), la caler :
      barre d'échelle (redresse aussi un scan penché) + point de référence
@@ -31,7 +35,7 @@ import os
 import re
 import unicodedata
 
-from qgis.PyQt import QtWidgets
+from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.core import (
@@ -46,6 +50,8 @@ from qgis.core import (
 from qgis.gui import QgsMapToolEmitPoint, QgsVertexMarker
 
 from . import topo_ancienne_core as core
+from .interface import reglage, retenir
+from .reseau_tab import _aide, _bouton, _groupe, _ligne
 from .speleo_compat import TYPE_INT, TYPE_DOUBLE, TYPE_STRING, field as _field
 
 PROP = "speleotools/ta_"          # préfixe des propriétés personnalisées
@@ -115,6 +121,164 @@ class TopoAncienneMixin:
     """Logique de l'onglet « Topo ancienne ». Nécessite self.iface."""
 
     # ------------------------------------------------------------------
+    #  « Qu'avez-vous ? » : la page ne montre que ce qui sert
+    # ------------------------------------------------------------------
+    def _ta_questions(self):
+        page = self.scrollTaContents.layout()
+        g, d = _groupe("Qu'avez-vous de cette ancienne topo ?")
+        self.radiosTa = {}
+        for cle, texte in (
+                ("fichier", "Un fichier d'un ancien logiciel (Visual Topo, "
+                            "Toporobot, TopoCalc'R, tableur…)"),
+                ("carnet", "Un carnet de mesures, sur papier"),
+                ("dessin", "Un plan et une coupe, sans les mesures"),
+                ("plan", "Un plan, et ses mesures déjà dans Therion")):
+            b = self.radiosTa[cle] = QtWidgets.QRadioButton(texte)
+            b.toggled.connect(self._ta_montrer)
+            d.addWidget(b)
+        page.insertWidget(0, g)
+        P = self._ta_panneaux = {"dessin": [
+            self.grpTaProject, self.grpTaPlan, self.grpTaCoupe,
+            self.grpTaDraw, self.grpTaCalc, self.grpTaControl]}
+
+        g, d = _groupe("Convertir le fichier")
+        d.addWidget(_aide(
+            "Les mesures sont dedans : rien à redessiner. La page « Convertir "
+            "une topo » reconnaît le logiciel et crée le projet Therion."))
+        d.addLayout(_ligne(_bouton("Choisir le fichier…",
+                                   self._ta_vers_conversion)))
+        P["fichier"] = [g]
+
+        g, d = _groupe("Recopier le carnet")
+        d.addWidget(_aide(
+            "Créez le tableau vierge, recopiez une visée par ligne dans Excel "
+            "ou LibreOffice, puis convertissez-le."))
+        d.addLayout(_ligne(
+            _bouton("Créer le tableau vierge…", self._ta_tableau),
+            _bouton("Convertir le tableau rempli…", self._ta_vers_conversion)))
+        P["carnet"] = [g]
+
+        g, d = _groupe("Superposer le plan et la topo")
+        d.addWidget(_aide(
+            "Cliquez sur le scan quelques stations dont vous lisez le nom. La "
+            "polygonale se pose dessus, sans déformer le plan, et l'on voit où "
+            "ils divergent. Le scan peut ensuite aller sur la carte."))
+        f = QtWidgets.QFormLayout()
+        self.editTaProjet = QtWidgets.QLineEdit()
+        self.editTaProjet.setPlaceholderText("Le thconfig du projet")
+        self.editTaScan = QtWidgets.QLineEdit()
+        self.editTaScan.setPlaceholderText("Image ou PDF du plan")
+        f.addRow("Projet Therion :", _ligne(
+            self.editTaProjet, _bouton("Choisir…", self._ta_choisir_projet)))
+        f.addRow("Plan scanné :", _ligne(
+            self.editTaScan, _bouton("Choisir…", lambda:
+                                     self._ta_browse_image(self.editTaScan))))
+        d.addLayout(f)
+        self.btnTaSuperposer = _bouton("Superposer…", self._ta_superposer)
+        d.addLayout(_ligne(self.btnTaSuperposer))
+        P["plan"] = [g]
+        for i, cle in enumerate(("fichier", "carnet", "plan"), 1):
+            page.insertWidget(i, P[cle][0])
+        choix = str(reglage("topo_ancienne", "") or "")
+        if choix in self.radiosTa:
+            self.radiosTa[choix].setChecked(True)
+        self._ta_montrer()
+
+    def _ta_choix(self):
+        return next((k for k, b in self.radiosTa.items() if b.isChecked()), "")
+
+    def _ta_montrer(self, *_):
+        choix = self._ta_choix()
+        for cle, L in self._ta_panneaux.items():
+            for g in L:
+                pli = getattr(self, "_ta_plis", {}).get(g)
+                if pli is not None:
+                    pli.setVisible(cle == choix)
+                g.setVisible(cle == choix and (pli is None
+                                               or pli.isChecked()))
+        if choix:
+            retenir("topo_ancienne", choix)
+        if choix == "plan" and not self.editTaProjet.text():
+            c = getattr(self, "_th_config", None)
+            chemin = c.chemin if c is not None and c.chemin else str(
+                reglage("controle_projet", "") or "")
+            if os.path.isfile(chemin):
+                self.editTaProjet.setText(chemin)
+        # le pied : bouton de calcul pour la reconstruction, journal si utile
+        pied = getattr(self, "piedTopoAncienne", None)
+        if pied is not None:
+            pied.setVisible(choix in ("dessin", "plan"))
+        self.btnTaRun.setVisible(choix == "dessin")
+
+    def _ta_vers_conversion(self):
+        self.ouvrir_page("tabConversion")
+        self._cv_choisir()
+
+    def _ta_tableau(self):
+        from .conversion.tableur import tableau_vierge
+        f, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Créer le tableau vierge", os.path.join(
+                str(reglage("conversion_source", "") or
+                    os.path.expanduser("~")), "carnet.xlsx"),
+            "Tableur (*.xlsx)")
+        if not f:
+            return
+        f = f if f.lower().endswith(".xlsx") else f + ".xlsx"
+        try:
+            tableau_vierge(f)
+        except OSError as e:
+            QtWidgets.QMessageBox.warning(
+                self, "Topo ancienne", "Impossible d'écrire le tableau : %s. "
+                "Est-il ouvert dans Excel ?" % e)
+            return
+        retenir("conversion_source", os.path.dirname(f))
+        self.annoncer("Tableau créé : %s" % f)
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(f))
+
+    def _ta_choisir_projet(self):
+        f, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Projet Therion", os.path.dirname(self.editTaProjet.text()),
+            "Configuration Therion (*.thconfig thconfig thconfig.*);;Tous (*)")
+        if f:
+            self.editTaProjet.setText(os.path.normpath(f))
+
+    def _ta_superposer(self):
+        """La polygonale calculée par Therion, sur l'ancien plan."""
+        projet, scan = (e.text().strip().strip('"') for e in (
+            self.editTaProjet, self.editTaScan))
+        if not (os.path.isfile(projet) and os.path.isfile(scan)):
+            QtWidgets.QMessageBox.warning(
+                self, "Topo ancienne",
+                "Choisissez le thconfig du projet et l'image du plan.")
+            return
+        exe = self._th_executable()
+        if not exe:
+            return
+        from .calage_fenetre import CalerScan, Reseau
+        from .controle.modele import Projet
+
+        def travail(dire):
+            dire("Therion calcule le réseau…")
+            P = Projet(projet, exe)
+            return Reseau.de_therion(P, P.calculer())
+
+        def fini(r):
+            dossier = os.path.join(os.path.dirname(projet), "Outputs",
+                                   "topo_ancienne")
+            try:
+                f = self._ta_fenetre = CalerScan(scan, r, dossier, self.iface,
+                                                 self)
+            except (OSError, RuntimeError) as e:
+                QtWidgets.QMessageBox.warning(self, "Topo ancienne", str(e))
+                return
+            f.setModal(False)               # la carte reste utilisable à côté
+            f.setAttribute(Qt.WA_DeleteOnClose)
+            f.show()
+        self.textLogTa.clear()
+        self._rs_lancer(travail, fini, [self.btnTaSuperposer], self.textLogTa,
+                        self.progressTa)
+
+    # ------------------------------------------------------------------
     #  Initialisation
     # ------------------------------------------------------------------
     def _ta_init(self):
@@ -128,10 +292,8 @@ class TopoAncienneMixin:
         self.btnTaTournerCoupe.clicked.connect(lambda: self._ta_tourner("coupe"))
         self._ta_tournees = {}       # copie tournée → (original, angle, miroir)
         self.radioTaPlanGeoref.toggled.connect(self._ta_toggle_plan_method)
-        self.radioTaPlan2Pts.toggled.connect(self._ta_toggle_plan_method)
+        self.radioTaPlanPoints.toggled.connect(self._ta_toggle_plan_method)
         self.radioTaPlanNorth.toggled.connect(self._ta_toggle_plan_method)
-        self.btnTaPickP1.clicked.connect(lambda: self._ta_pick("plan", "p1", 1, self.lblTaP1Px))
-        self.btnTaPickP2.clicked.connect(lambda: self._ta_pick("plan", "p2", 1, self.lblTaP2Px))
         self.btnTaPickEntry.clicked.connect(lambda: self._ta_pick("plan", "entry", 1, self.lblTaEntryPx))
         self.btnTaPickScale.clicked.connect(lambda: self._ta_pick("plan", "scale", 2, self.lblTaScalePx))
         self.btnTaPickNorth.clicked.connect(lambda: self._ta_pick("plan", "north", 2, self.lblTaNorthPx))
@@ -167,6 +329,7 @@ class TopoAncienneMixin:
         self._ta_toggle_plan_method()
         self._ta_toggle_coupe_mode()
         self._ta_toggle_north_ref()
+        self._ta_questions()
 
     def _ta_sync_ref_z(self, value):
         """L'altitude de référence de la coupe suit celle de l'entrée tant
@@ -402,8 +565,7 @@ class TopoAncienneMixin:
     def _ta_oublier_clics(self, role):
         """Les points déjà cliqués visaient l'image d'avant."""
         for cle, etiquette in (
-                (("p1", self.lblTaP1Px), ("p2", self.lblTaP2Px),
-                 ("entry", self.lblTaEntryPx), ("scale", self.lblTaScalePx),
+                (("entry", self.lblTaEntryPx), ("scale", self.lblTaScalePx),
                  ("north", self.lblTaNorthPx)) if role == "plan" else
                 (("cscale", self.lblTaCoupeScalePx),
                  ("cref", self.lblTaCoupeRefPx))):
@@ -434,8 +596,6 @@ class TopoAncienneMixin:
                                           "Sélectionnez d'abord la couche raster du %s." % role)
             return
         hints = {
-            "p1": "Cliquez sur le point 1 du plan",
-            "p2": "Cliquez sur le point 2 du plan",
             "entry": "Cliquez sur l'entrée sur le plan",
             "scale": "Cliquez les 2 extrémités de la barre d'échelle du plan",
             "north": "Cliquez la BASE puis la POINTE de la flèche nord",
@@ -465,7 +625,7 @@ class TopoAncienneMixin:
     def _ta_need(self, *keys):
         missing = [k for k in keys if k not in self._ta_picks]
         if missing:
-            names = {"p1": "point 1", "p2": "point 2", "entry": "entrée",
+            names = {"entry": "entrée",
                      "scale": "barre d'échelle", "north": "flèche nord",
                      "cscale": "barre d'échelle coupe", "cref": "point de référence coupe"}
             QtWidgets.QMessageBox.warning(
@@ -475,9 +635,11 @@ class TopoAncienneMixin:
         return True
 
     def _ta_toggle_plan_method(self, *args):
-        self.grpTaPlan2Pts.setEnabled(self.radioTaPlan2Pts.isChecked())
         self.grpTaPlanNorth.setEnabled(self.radioTaPlanNorth.isChecked())
         self.btnTaCalibPlan.setEnabled(not self.radioTaPlanGeoref.isChecked())
+        self.btnTaCalibPlan.setText(
+            "Cliquer les points sur le scan…"
+            if self.radioTaPlanPoints.isChecked() else "📐 Caler le plan")
 
     def _ta_toggle_north_ref(self, *args):
         self.spinTaDecl.setEnabled(self.comboTaNorthRef.currentIndex() == 2)
@@ -610,53 +772,111 @@ class TopoAncienneMixin:
         canvas.setMapTool(self._ta_tool)
         self._ta_msg("Cliquez sur la station existante de rattachement (couche de points).")
 
+    def _ta_points_connus(self):
+        """Les points nommés des couches du projet : {nom: (x, y, z)}."""
+        P = {}
+        for lyr in QgsProject.instance().mapLayers().values():
+            if (not isinstance(lyr, QgsVectorLayer)
+                    or lyr.geometryType() != QgsWkbTypes.PointGeometry
+                    or lyr.customProperty(PROP + "internal")):
+                continue
+            noms = [n for n in self.NAME_FIELDS if lyr.fields().indexOf(n) >= 0]
+            if not noms:
+                continue
+            sv = lyr.fields().indexOf("_SURVEY")
+            xf = QgsCoordinateTransform(lyr.crs(), self._ta_crs(),
+                                        QgsProject.instance())
+            for f in lyr.getFeatures():
+                if f.geometry().isEmpty() or f[noms[0]] in (None, ""):
+                    continue
+                nom = str(f[noms[0]])
+                if nom in ("NULL", ".", "-"):
+                    continue
+                if sv >= 0 and f[sv] not in (None, "") and "@" not in nom:
+                    nom = "%s@%s" % (nom, f[sv])
+                v = next(f.geometry().vertices())
+                p = xf.transform(QgsPointXY(v.x(), v.y()))
+                P.setdefault(nom, (p.x(), p.y(), v.z() if v.is3D() else 0.0))
+        return P
+
+    def _ta_caler_points(self, src, layer):
+        """Le calage sur des stations ou des coordonnées, dans sa fenêtre."""
+        from .calage_fenetre import CalerScan, Reseau
+
+        def caler(c, points):
+            try:
+                self._ta_poser_plan(
+                    c.similitude(), src, "%d points connus" % len(points),
+                    layer)
+                if len(points) > 2:
+                    self._talog("  Écart moyen aux points : %.2f m" % c.moyen)
+            except Exception as e:
+                self._talog("[ERREUR] calage plan : %s" % e)
+                QtWidgets.QMessageBox.critical(self, "Calage plan", str(e))
+        f = self._ta_fenetre = CalerScan(
+            src, Reseau(self._ta_points_connus()), self._ta_out_dir(),
+            self.iface, self, caler)
+        f.setModal(False)
+        f.setAttribute(Qt.WA_DeleteOnClose)
+        f.show()
+
     def _ta_calibrate_plan(self):
         layer = self._ta_layer("plan")
-        if layer is None:
-            QtWidgets.QMessageBox.warning(self, "Topo ancienne", "Aucune couche plan sélectionnée.")
-            return
-        src = layer.customProperty(PROP + "source") or layer.source()
-        lid, lsrc = layer.id(), layer.source()
         try:
-            if self.radioTaPlan2Pts.isChecked():
-                if not self._ta_need("p1", "p2"):
+            if self.radioTaPlanPoints.isChecked():
+                src = self.editTaPlanPath.text().strip()
+                if layer is not None:
+                    src = layer.customProperty(PROP + "source") or src
+                if not os.path.isfile(src):
+                    QtWidgets.QMessageBox.warning(
+                        self, "Topo ancienne", "Choisissez d'abord le scan du "
+                        "plan.")
                     return
-                T = core.Similarity.from_two_points(
-                    self._ta_picks["p1"][0], self._ta_picks["p2"][0],
-                    (self.spinTaP1X.value(), self.spinTaP1Y.value()),
-                    (self.spinTaP2X.value(), self.spinTaP2Y.value()))
-            else:
-                if not self._ta_need("entry", "scale", "north"):
-                    return
-                sc, no = self._ta_picks["scale"], self._ta_picks["north"]
-                T = core.plan_calibration_scale_north(
-                    self._ta_picks["entry"][0],
-                    (self.spinTaEntryX.value(), self.spinTaEntryY.value()),
-                    sc[0], sc[1], self.spinTaScaleLen.value(),
-                    no[0], no[1], self.spinTaNorthAz.value())
-            base = self._ta_safe(os.path.splitext(os.path.basename(src))[0])
-            vrt = os.path.join(self._ta_out_dir(), "plan_%s_cale.vrt" % base)
-            self._ta_write_vrt(src, vrt, T.geotransform())
-            proj = QgsProject.instance()
-            if lsrc != src and proj.mapLayer(lid) is not None:
-                proj.removeMapLayer(lid)
-            lyr = self._ta_add_raster(vrt, "Plan calé — " + base, "plan", src)
-            lyr.setCustomProperty(PROP + "calibrated", True)
-            self._ta_set_combo_layer(self.comboTaPlanLayer, lyr)
-            self._ta_zoom_to_layer(lyr)
-            self._ta_store_meta("calage_plan", dict(
-                document=src, methode=("2 points" if self.radioTaPlan2Pts.isChecked()
-                                       else "entrée + échelle + nord"),
-                m_par_pixel=round(T.scale, 6), rotation_deg=round(T.rotation_deg, 4),
-                azimut_fleche_deg=(self.spinTaNorthAz.value()
-                                   if self.radioTaPlanNorth.isChecked() else None),
-                entree=[self.spinTaEntryX.value(), self.spinTaEntryY.value()]))
-            self._talog("✔ Plan calé : %.4f m/pixel (si scan à 300 dpi : échelle ≈ 1/%.0f), rotation %.2f°"
-                        % (T.scale, T.scale / 0.0254 * 300, T.rotation_deg))
-            self._talog("  → %s" % vrt)
+                self._ta_caler_points(src, layer)
+                return
+            if layer is None:
+                QtWidgets.QMessageBox.warning(self, "Topo ancienne", "Aucune couche plan sélectionnée.")
+                return
+            if not self._ta_need("entry", "scale", "north"):
+                return
+            sc, no = self._ta_picks["scale"], self._ta_picks["north"]
+            T = core.plan_calibration_scale_north(
+                self._ta_picks["entry"][0],
+                (self.spinTaEntryX.value(), self.spinTaEntryY.value()),
+                sc[0], sc[1], self.spinTaScaleLen.value(),
+                no[0], no[1], self.spinTaNorthAz.value())
+            self._ta_poser_plan(
+                T, layer.customProperty(PROP + "source") or layer.source(),
+                "entrée + échelle + nord", layer)
         except Exception as e:
             self._talog("[ERREUR] calage plan : %s" % e)
             QtWidgets.QMessageBox.critical(self, "Calage plan", str(e))
+
+    def _ta_poser_plan(self, T, src, methode, layer=None):
+        """Écrit le calage et remplace le plan brut par le plan calé."""
+        proj = QgsProject.instance()
+        try:
+            lid, lsrc = layer.id(), layer.source()
+        except (AttributeError, RuntimeError):      # pas de couche, ou fermée
+            lid, lsrc = "", src
+        base = self._ta_safe(os.path.splitext(os.path.basename(src))[0])
+        vrt = os.path.join(self._ta_out_dir(), "plan_%s_cale.vrt" % base)
+        self._ta_write_vrt(src, vrt, T.geotransform())
+        if lsrc != src and proj.mapLayer(lid) is not None:
+            proj.removeMapLayer(lid)
+        lyr = self._ta_add_raster(vrt, "Plan calé — " + base, "plan", src)
+        lyr.setCustomProperty(PROP + "calibrated", True)
+        self._ta_set_combo_layer(self.comboTaPlanLayer, lyr)
+        self._ta_zoom_to_layer(lyr)
+        self._ta_store_meta("calage_plan", dict(
+            document=src, methode=methode,
+            m_par_pixel=round(T.scale, 6), rotation_deg=round(T.rotation_deg, 4),
+            azimut_fleche_deg=(self.spinTaNorthAz.value()
+                               if self.radioTaPlanNorth.isChecked() else None),
+            entree=[self.spinTaEntryX.value(), self.spinTaEntryY.value()]))
+        self._talog("✔ Plan calé : %.4f m/pixel (si scan à 300 dpi : échelle ≈ 1/%.0f), rotation %.2f°"
+                    % (T.scale, T.scale / 0.0254 * 300, T.rotation_deg))
+        self._talog("  → %s" % vrt)
 
     # --- décalage d'affichage de la coupe --------------------------------
     def _ta_coupe_offsets(self, create=False):
