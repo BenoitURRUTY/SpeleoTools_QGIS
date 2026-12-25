@@ -54,7 +54,8 @@ contenu = {f.data(0, QtCore.Qt.UserRole + 1): [
     f.child(i).text(0) for i in range(f.childCount())] for f in familles}
 assert contenu["Base"] == ["Traitement MNT", "Convertir une topo", "Import Therion",
                            "Topo ancienne"], contenu
-assert contenu["Avancé"] == ["Therion dans QGIS", "Réunir des topos",
+assert contenu["Avancé"] == ["Therion dans QGIS", "Atlas PDF",
+                             "Réunir des topos",
                              "Mettre à jour un projet", "Coupe de cavité",
                              "Épaisseur de roche"]
 assert contenu["En développement"] == [

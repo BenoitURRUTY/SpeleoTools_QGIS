@@ -19,8 +19,9 @@ DOC = "https://github.com/BenoitURRUTY/SpeleoTools_QGIS/blob/main/docs/"
 FAMILLES = (
     ("base", "Base", ("tabProspect", "tabConversion", "tabTherion",
                       "tabTopoAncienne")),
-    ("avance", "Avancé", ("pageTherion", "tabReunir", "tabMiseAJour",
-                          "outil:coupecavite", "tabThickness")),
+    ("avance", "Avancé", ("pageTherion", "tabAtlas", "tabReunir",
+                          "tabMiseAJour", "outil:coupecavite",
+                          "tabThickness")),
     ("dev", "En développement", ("outil:prospectionkarst",
                                  "outil:prospectionnuage", "tabCoupeGeol")),
 )
@@ -34,6 +35,9 @@ PAGES = {
         "Convertir une topo", "Passer un relevé d'un logiciel à un autre : "
         "vers Therion, Survex, Compass ou Visual Topo.",
         "Conversion.md", "conversion"),
+    "tabAtlas": (
+        "Atlas PDF", "Imprimer une cavité dessinée dans Therion : un plan "
+        "d'ensemble et un atlas à feuilleter.", "Atlas.md", "atlas"),
     "tabReunir": (
         "Réunir des topos", "Faire un seul réseau de plusieurs relevés, sans "
         "compter deux fois la même visée.", "Reseau.md", "reunir"),
@@ -88,6 +92,9 @@ DESSINS = {
                   "L10 20",
     "reunir": "M5 4 V8 C5 13 12 12 12 17 V21 M19 4 V8 C19 13 12 12 12 17 "
               "M9 18 L12 21 L15 18",
+    "atlas": "M12 6 C9.5 4 6 4 3 5 V19 C6 18 9.5 18 12 20 C14.5 18 18 18 21 "
+             "19 V5 C18 4 14.5 4 12 6 Z M12 6 V20 M6 9 L8 11 L6.5 14 "
+             "M15 14 L17 12 L16 9",
     "maj": "M20 12 A8 8 0 1 1 17.5 6.2 M20 3 V7.5 H15.5 M12 8.5 V15.5 "
            "M8.5 12 H15.5",
     "papier": "M6 3 H15 L19 7 V21 H6 Z M15 3 V7 H19 M9 12 L12 10 L15 13 "
@@ -304,6 +311,8 @@ class InterfaceMixin:
         if page in self._ui_pages:
             self.tabWidget.setCurrentWidget(self._ui_pages[page])
             retenir("page", page)
+            if page == "tabAtlas":
+                self._at_visible()
 
     def ouvrir_page(self, page):
         """Va à une page, en dépliant sa famille au besoin."""
@@ -320,6 +329,7 @@ class InterfaceMixin:
         "tabProspect": (("btnRunProspect",), "progressProspect", "textLog"),
         "tabConversion": (("btnRunConversion",), "progressConversion",
                           "textLogConversion"),
+        "tabAtlas": (("btnRunAtlas",), "progressAtlas", "textLogAtlas"),
         "tabReunir": (("btnRunReunir",), "progressReunir", "textLogReunir"),
         "tabMiseAJour": (("btnRunMiseAJour",), "progressMiseAJour",
                          "textLogMiseAJour"),

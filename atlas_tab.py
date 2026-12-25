@@ -1,0 +1,479 @@
+# -*- coding: utf-8 -*-
+"""SpeleoTools — page « Atlas PDF ».
+
+Le travail est dans le paquet `atlas`. Ici : choisir le projet, ce qu'on
+imprime et les textes, puis ouvrir les PDF.
+"""
+import os
+
+from qgis.PyQt import QtCore, QtWidgets
+from qgis.core import QgsCoordinateReferenceSystem, QgsProject, \
+    QgsCoordinateTransform, QgsRectangle
+
+from . import therion_core as tc
+from .atlas import lecture, pages
+from .atlas.papier import FORMATS, police_conseillee
+from .atlas.relief import Relief
+from .interface import peut_etre_mnt, reglage, retenir
+from .reseau_tab import _aide, _bouton, _groupe, _texte
+
+COULEURS = (("par réseau ou par cavité", "reseau"),
+            ("selon l'altitude", "altitude"), ("une seule", "unie"))
+AUTO = "Automatique"
+
+
+class _Impression(QtCore.QThread):
+    """Lit le projet et, si on le demande, écrit les PDF."""
+
+    dire = QtCore.pyqtSignal(str)
+    avance = QtCore.pyqtSignal(int, int)
+
+    def __init__(self, config, executable, reglages=None, mnt=None,
+                 parent=None):
+        super().__init__(parent)
+        self.config, self.executable = config, executable
+        self.reglages, self.mnt = reglages, mnt
+        self.stop, self.erreur, self.arrete = False, "", False
+        self.carte, self.resultat = None, {}
+
+    def run(self):
+        try:
+            self._faire()
+        except pages.Arret:
+            self.arrete = True
+        except (lecture.ErreurAtlas, OSError) as e:
+            self.erreur = str(e)
+        except Exception as e:
+            self.erreur = "%s : %s" % (type(e).__name__, e)
+
+    def _faire(self):
+        d = lecture.exporter(self.config, self.executable, self.dire.emit)
+        if self.stop:
+            raise pages.Arret()
+        self.dire.emit("Lecture des dessins…")
+        c = self.carte = lecture.lire(d, self.config)
+        for a in c.avertissements:
+            self.dire.emit("⚠ " + a)
+        r = self.reglages
+        if r is None:
+            return
+        # « Créer » sans avoir lu : le projet remplit les cases vides
+        if r["auteurs"] is None:
+            r["auteurs"] = c.auteurs
+        relief = None
+        if self.mnt:
+            self.dire.emit("Lecture du MNT…")
+            e = c.emprise()
+            marge = .35 * max(e[2] - e[0], e[3] - e[1]) + 50
+            relief = Relief(self.mnt, e, c.epsg, marge)
+            if relief.part < .02:
+                self.dire.emit("⚠ Ce MNT ne couvre pas la cavité : pas de "
+                               "relief.")
+                relief = None
+        o = pages.Ouvrage(c, r, relief, self.dire.emit, self.avance.emit,
+                          lambda: self.stop)
+        sorties = os.path.join(self.config.dossier, "Outputs")
+        base = os.path.join(sorties, pages.nom_de_fichier(o.r["titre"]))
+        R = self.resultat
+        R.update(dossier=sorties, perdues=o.perdues)
+        if r["plan"]:
+            # le nom porte le format, connu une fois le plan composé
+            essai = base + "_plan.pdf"
+            R["plan"] = o.plan(essai)
+            R["plan"]["fichier"] = _renommer(essai, "%s_plan_%s.pdf" % (
+                base, R["plan"]["format"]))
+        if r["atlas"]:
+            f = "%s_atlas_%s.pdf" % (base, r["atlas_format"])
+            R["atlas"] = o.atlas(f)
+            R["atlas"]["fichier"] = f
+            o.r["planches"] = o.reglages_planches
+        if o.rendu.non_dessines:
+            self.dire.emit("Symboles sans dessin propre, montrés par un "
+                           "losange : %s." % ", ".join(
+                               "%s (%d)" % q for q in
+                               o.rendu.non_dessines.most_common(8)))
+        for page, nom in o.perdues[:30]:
+            self.dire.emit("Nom sans place, %s : %s" % (
+                "plan" if page == "plan" else "page %s" % page,
+                nom.replace("\n", " ")))
+        pages.ecrire_reglages(sorties, o.r)
+
+
+def _renommer(ancien, nouveau):
+    try:
+        os.replace(ancien, nouveau)
+    except PermissionError:
+        os.remove(ancien)
+        raise lecture.ErreurAtlas(
+            "« %s » est ouvert dans un autre programme. Fermez-le, puis "
+            "recommencez." % os.path.basename(nouveau))
+    return nouveau
+
+
+class AtlasMixin:
+    """Ajoute la page « Atlas PDF »."""
+
+    def _at_init(self):
+        self._at_travail, self._at_lu, self._at_resultat = None, None, {}
+        self._at_planches = None
+        page = self.tabAtlas = QtWidgets.QWidget()
+        page.setObjectName("tabAtlas")
+        v = QtWidgets.QVBoxLayout(page)
+
+        g, d = _groupe("Le projet Therion")
+        h = QtWidgets.QHBoxLayout()
+        self.editAtProjet = QtWidgets.QLineEdit()
+        self.editAtProjet.setPlaceholderText("Le thconfig de la cavité")
+        self.editAtProjet.editingFinished.connect(self._at_projet_change)
+        h.addWidget(self.editAtProjet, 1)
+        h.addWidget(_bouton("Choisir…", self._at_choisir))
+        self.btnAtLire = _bouton(
+            "Lire", self._at_lire, "Compile le projet et remplit les textes "
+            "ci-dessous. Rien n'est changé dans vos fichiers.")
+        h.addWidget(self.btnAtLire)
+        d.addLayout(h)
+        self.labAtBilan = _texte()
+        self.labAtBilan.setText("Il faut un projet qui compile, avec des "
+                                "dessins en plan (.th2).")
+        d.addWidget(self.labAtBilan)
+        v.addWidget(g)
+
+        g = QtWidgets.QGroupBox("Ce qu'on imprime")
+        q = QtWidgets.QGridLayout(g)
+        self.chkAtPlan = QtWidgets.QCheckBox("Plan d'ensemble")
+        self.chkAtAtlas = QtWidgets.QCheckBox("Atlas à feuilleter")
+        self.comboAtPlanFormat = QtWidgets.QComboBox()
+        self.comboAtPlanFormat.addItem(AUTO, "auto")
+        self.comboAtAtlasFormat = QtWidgets.QComboBox()
+        for nom in FORMATS:
+            self.comboAtPlanFormat.addItem(nom, nom)
+            if nom in ("A4", "A3"):
+                self.comboAtAtlasFormat.addItem(nom, nom)
+        self.comboAtPlanEchelle = QtWidgets.QComboBox()
+        self.comboAtAtlasEchelle = QtWidgets.QComboBox()
+        for combo, limites in ((self.comboAtPlanEchelle, (100, 25000)),
+                               (self.comboAtAtlasEchelle, (100, 2500))):
+            combo.addItem(AUTO, 0)
+            for e in pages.ECHELLES:
+                if limites[0] <= e <= limites[1]:
+                    combo.addItem("1/%d" % e, e)
+        for i, (case, f, e) in enumerate((
+                (self.chkAtPlan, self.comboAtPlanFormat,
+                 self.comboAtPlanEchelle),
+                (self.chkAtAtlas, self.comboAtAtlasFormat,
+                 self.comboAtAtlasEchelle))):
+            case.setChecked(True)
+            q.addWidget(case, i, 0)
+            q.addWidget(QtWidgets.QLabel("feuille"), i, 1)
+            q.addWidget(f, i, 2)
+            q.addWidget(QtWidgets.QLabel("échelle"), i, 3)
+            q.addWidget(e, i, 4)
+            for w in (f, e):
+                case.toggled.connect(w.setEnabled)
+        q.setColumnStretch(5, 1)
+        self.chkAtGarder = QtWidgets.QCheckBox(
+            "Garder les numéros de page du dernier atlas")
+        self.chkAtGarder.setToolTip(
+            "Les nouvelles galeries vont sur des planches ajoutées à la fin. "
+            "Décochez pour refaire le découpage.")
+        self.chkAtGarder.setChecked(True)
+        q.addWidget(self.chkAtGarder, 2, 0, 1, 6)
+        v.addWidget(g)
+
+        g = QtWidgets.QGroupBox("Les textes")
+        f = QtWidgets.QFormLayout(g)
+        self.editAtTitre = QtWidgets.QLineEdit()
+        self.editAtLieu = QtWidgets.QLineEdit()
+        self.editAtLieu.setPlaceholderText("Commune, massif (département)")
+        self.editAtCredit = QtWidgets.QLineEdit()
+        self.editAtCredit.setPlaceholderText(
+            "Clubs, année : au pied de chaque planche")
+        self.editAtAuteurs = QtWidgets.QPlainTextEdit()
+        self.editAtAuteurs.setFixedHeight(92)
+        f.addRow("Titre :", self.editAtTitre)
+        f.addRow("Lieu :", self.editAtLieu)
+        f.addRow("Auteurs :", self.editAtAuteurs)
+        f.addRow("Pied de page :", self.editAtCredit)
+        v.addWidget(g)
+
+        g = QtWidgets.QGroupBox("L'habillage")
+        f = QtWidgets.QFormLayout(g)
+        self.comboAtMnt = QtWidgets.QComboBox()
+        self.comboAtMnt.activated.connect(
+            lambda *_: setattr(self, "_at_mnt_choisi", True))
+        self._at_mnt_choisi = False
+        self.comboAtCouleurs = QtWidgets.QComboBox()
+        for t, k in COULEURS:
+            self.comboAtCouleurs.addItem(t, k)
+        self.comboAtPolice = QtWidgets.QFontComboBox()
+        self.comboAtPolice.setEditable(False)
+        self._at_police(police_conseillee())
+        f.addRow("Relief sous le plan :", self.comboAtMnt)
+        f.addRow("Couleur des galeries :", self.comboAtCouleurs)
+        f.addRow("Police :", self.comboAtPolice)
+        f.addRow("", _aide(
+            "Le relief est celui d'un MNT chargé dans QGIS. Développements, "
+            "dénivelés et noms des réseaux viennent de Therion."))
+        v.addWidget(g)
+
+        self.grpAtSuite, d = _groupe("C'est imprimé")
+        self.labAtSuite = _texte()
+        d.addWidget(self.labAtSuite)
+        h = QtWidgets.QHBoxLayout()
+        self.btnAtVoirPlan = _bouton(
+            "Ouvrir le plan", lambda: self._rs_montrer(
+                self._at_resultat["plan"]["fichier"]))
+        self.btnAtVoirAtlas = _bouton(
+            "Ouvrir l'atlas", lambda: self._rs_montrer(
+                self._at_resultat["atlas"]["fichier"]))
+        for b in (self.btnAtVoirPlan, self.btnAtVoirAtlas, _bouton(
+                "Ouvrir le dossier", lambda: self._rs_montrer(
+                    self._at_resultat["dossier"]))):
+            h.addWidget(b)
+        h.addStretch(1)
+        d.addLayout(h)
+        v.addWidget(self.grpAtSuite)
+        self.grpAtSuite.hide()
+
+        self.btnRunAtlas = QtWidgets.QPushButton("Créer les PDF")
+        self.btnRunAtlas.clicked.connect(lambda *_: self._at_creer())
+        self.progressAtlas = QtWidgets.QProgressBar()
+        self.textLogAtlas = QtWidgets.QTextEdit()
+        self._at_mnts()
+
+    # ── le projet ───────────────────────────────────────────────────
+    def _at_visible(self):
+        """Quand la page s'ouvre : le projet en cours et les MNT chargés."""
+        self._at_mnts()
+        if not self.editAtProjet.text():
+            c = getattr(self, "_th_config", None)
+            chemin = c.chemin if c is not None and c.chemin else \
+                str(reglage("atlas_projet", "") or "")
+            if os.path.isfile(chemin):
+                self.editAtProjet.setText(chemin)
+                self._at_projet_change()
+
+    def _at_choisir(self):
+        f, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Projet à imprimer", os.path.dirname(
+                self.editAtProjet.text() or str(reglage("thconfig", ""))),
+            "Configuration Therion (*.thconfig thconfig thconfig.*);;Tous (*)")
+        if f:
+            self.at_ouvrir(f)
+
+    def at_ouvrir(self, chemin):
+        self.editAtProjet.setText(os.path.normpath(chemin))
+        self._at_projet_change()
+
+    def _at_projet_change(self):
+        """Un autre projet : on oublie les textes, ou on reprend les siens."""
+        chemin = self.editAtProjet.text().strip()
+        if chemin == self._at_lu:
+            return
+        self._at_lu = chemin
+        self._at_carte = None
+        self.grpAtSuite.hide()
+        r = dict(pages.DEFAUTS)
+        connus = pages.lire_reglages(os.path.join(
+            os.path.dirname(chemin), "Outputs")) if chemin else {}
+        r.update(connus)
+        self._at_connus = bool(connus)
+        self._at_planches = r["planches"]
+        self.editAtTitre.setText(r["titre"])
+        self.editAtLieu.setText(r["lieu"])
+        self.editAtCredit.setText(r["credit"])
+        self.editAtAuteurs.setPlainText(r["auteurs"])
+        for combo, k in ((self.comboAtPlanFormat, "plan_format"),
+                         (self.comboAtPlanEchelle, "plan_echelle"),
+                         (self.comboAtAtlasFormat, "atlas_format"),
+                         (self.comboAtAtlasEchelle, "atlas_echelle"),
+                         (self.comboAtCouleurs, "couleurs")):
+            combo.setCurrentIndex(max(0, combo.findData(r[k])))
+        for case, k in ((self.chkAtPlan, "plan"), (self.chkAtAtlas, "atlas"),
+                        (self.chkAtGarder, "garder")):
+            case.setChecked(bool(r[k]))
+        if r["police"]:
+            self._at_police(r["police"])
+        self.chkAtGarder.setVisible(bool(self._at_planches))
+        self.labAtBilan.setText(
+            "Réglages du dernier atlas repris. « Lire » vérifie les chiffres."
+            if connus else "« Lire » remplit le titre et les auteurs depuis "
+            "le projet.")
+
+    def _at_police(self, nom):
+        i = self.comboAtPolice.findText(nom)
+        if i >= 0:
+            self.comboAtPolice.setCurrentIndex(i)
+
+    def _at_mnts(self):
+        """La liste des MNT du projet QGIS, sans perdre le choix."""
+        combo = getattr(self, "comboAtMnt", None)
+        if combo is None:                      # la fenêtre se construit encore
+            return
+        choix = combo.currentData()
+        combo.clear()
+        combo.addItem("Aucun", "")
+        for c in QgsProject.instance().mapLayers().values():
+            if peut_etre_mnt(c) and c.dataProvider() is not None \
+                    and c.providerType() == "gdal":
+                combo.addItem(c.name(), c.id())
+        combo.setCurrentIndex(max(0, combo.findData(choix or "")))
+
+    def _at_deviner_mnt(self, carte):
+        """Le MNT le plus fin parmi ceux qui couvrent toute la cavité."""
+        if self._at_mnt_choisi or not carte.epsg:
+            return
+        e = QgsRectangle(*carte.emprise())
+        la = QgsCoordinateReferenceSystem.fromEpsgId(carte.epsg)
+        trouves = []
+        for i in range(1, self.comboAtMnt.count()):
+            c = QgsProject.instance().mapLayer(self.comboAtMnt.itemData(i))
+            try:
+                ici = QgsCoordinateTransform(
+                    la, c.crs(), QgsProject.instance()).transformBoundingBox(e)
+            except Exception:
+                continue
+            if c.extent().contains(ici):
+                trouves.append((c.rasterUnitsPerPixelX(), i))
+        if trouves:
+            self.comboAtMnt.setCurrentIndex(min(trouves)[1])
+
+    # ── le travail ──────────────────────────────────────────────────
+    def _at_lancer(self, reglages, mnt, fini):
+        self._at_projet_change()
+        chemin = self.editAtProjet.text().strip()
+        if not os.path.isfile(chemin):
+            QtWidgets.QMessageBox.warning(
+                self, "Atlas PDF", "Choisissez d'abord le thconfig de la "
+                "cavité.")
+            return
+        exe = self._th_executable()
+        if not exe:
+            return
+        try:
+            config = tc.Thconfig.lire(chemin)
+        except OSError as e:
+            QtWidgets.QMessageBox.warning(self, "Atlas PDF", str(e))
+            return
+        retenir("atlas_projet", chemin)
+        self.textLogAtlas.clear()
+        self.grpAtSuite.hide()
+        self.btnAtLire.setEnabled(False)
+        self.btnRunAtlas.setText("Arrêter")
+        self.progressAtlas.setRange(0, 0)
+        self.progressAtlas.show()
+        t = self._at_travail = _Impression(config, exe, reglages, mnt, self)
+        t.dire.connect(self.textLogAtlas.append)
+        t.avance.connect(self._at_avance)
+
+        def terminer():
+            self._at_travail = None
+            self.btnAtLire.setEnabled(True)
+            self.btnRunAtlas.setEnabled(True)
+            self.btnRunAtlas.setText("Créer les PDF")
+            self.progressAtlas.setRange(0, 1)
+            self.progressAtlas.setValue(0)
+            self.progressAtlas.hide()
+            if t.carte is not None:
+                self._at_montrer_carte(t.carte)
+            if t.arrete:
+                self.textLogAtlas.append("Arrêté.")
+            elif t.erreur:
+                self.textLogAtlas.append("❌ " + t.erreur)
+                QtWidgets.QMessageBox.warning(self, "Atlas PDF", t.erreur)
+            else:
+                fini(t)
+        t.finished.connect(terminer)
+        t.start()
+
+    def _at_avance(self, i, n):
+        self.progressAtlas.setRange(0, max(1, n))
+        self.progressAtlas.setValue(i)
+        self.progressAtlas.show()
+
+    def _at_lire(self):
+        if self._at_travail is None:
+            self._at_lancer(None, None, lambda t: self.textLogAtlas.append(
+                "Projet lu."))
+
+    def _at_montrer_carte(self, c):
+        premiere = self._at_carte is None and not self._at_connus
+        self._at_carte = c
+        if premiere:
+            if not self.editAtTitre.text().strip():
+                self.editAtTitre.setText(c.titre)
+            if not self.editAtAuteurs.toPlainText().strip():
+                self.editAtAuteurs.setPlainText(c.auteurs)
+        self._at_deviner_mnt(c)
+        n = sum(1 for s in c.scraps.values() if s["anneaux"])
+        t = "<b>%s</b>, dénivelé %s, %d cavité%s, %d dessin%s." % (
+            pages.metres(c.longueur), pages.metres(c.zmax - c.zmin),
+            len(c.cavites), "s" if len(c.cavites) > 1 else "", n,
+            "s" if n > 1 else "")
+        if not n:
+            t += "<br>⚠ Aucun dessin en plan : seul le cheminement sera tracé."
+        for a in c.avertissements:
+            t += "<br>⚠ " + a
+        self.labAtBilan.setText(t)
+
+    def _at_reglages(self):
+        lu = self._at_carte is not None or self._at_connus
+        auteurs = self.editAtAuteurs.toPlainText()
+        return dict(
+            titre=self.editAtTitre.text(), lieu=self.editAtLieu.text(),
+            credit=self.editAtCredit.text(),
+            auteurs=auteurs if lu or auteurs.strip() else None,
+            police=self.comboAtPolice.currentText(),
+            couleurs=self.comboAtCouleurs.currentData(),
+            plan=self.chkAtPlan.isChecked(),
+            plan_format=self.comboAtPlanFormat.currentData(),
+            plan_echelle=self.comboAtPlanEchelle.currentData(),
+            atlas=self.chkAtAtlas.isChecked(),
+            atlas_format=self.comboAtAtlasFormat.currentData(),
+            atlas_echelle=self.comboAtAtlasEchelle.currentData(),
+            garder=self.chkAtGarder.isChecked(), planches=self._at_planches)
+
+    def _at_creer(self):
+        if self._at_travail is not None:
+            self._at_travail.stop = True
+            self.btnRunAtlas.setEnabled(False)
+            self.textLogAtlas.append("Arrêt demandé…")
+            return
+        self._at_projet_change()
+        r = self._at_reglages()
+        if not r["plan"] and not r["atlas"]:
+            QtWidgets.QMessageBox.warning(
+                self, "Atlas PDF", "Cochez le plan, l'atlas, ou les deux.")
+            return
+        couche = QgsProject.instance().mapLayer(
+            self.comboAtMnt.currentData() or "")
+        self._at_lancer(r, couche.source() if couche is not None else None,
+                        self._at_fini)
+
+    def _at_fini(self, t):
+        R = self._at_resultat = t.resultat
+        L = []
+        if "plan" in R:
+            L.append("Plan au 1/%d sur une feuille %s." % (
+                R["plan"]["echelle"], R["plan"]["format"]))
+        if "atlas" in R:
+            q = R["atlas"]
+            L.append("Atlas au 1/%d : %d pages, dont %d planche%s." % (
+                q["echelle"], q["pages"], q["planches"],
+                "s" if q["planches"] > 1 else ""))
+            if q["ajoutees"]:
+                L.append("%d planche(s) ajoutée(s) à la fin pour les "
+                         "nouvelles galeries." % q["ajoutees"])
+            self._at_planches = pages.lire_reglages(
+                R["dossier"]).get("planches")
+            self.chkAtGarder.setVisible(True)
+        if R["perdues"]:
+            L.append("%d nom(s) sans place : la liste est dans le journal."
+                     % len(R["perdues"]))
+        self._at_connus = True
+        self.labAtSuite.setText(" ".join(L))
+        self.btnAtVoirPlan.setVisible("plan" in R)
+        self.btnAtVoirAtlas.setVisible("atlas" in R)
+        self._rs_devoiler(self.grpAtSuite)
+        self.textLogAtlas.append("Terminé, dans %s." % R["dossier"])
+        self.annoncer(" ".join(L[:2]))

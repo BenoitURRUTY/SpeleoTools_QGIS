@@ -1,5 +1,19 @@
 # Journal des versions
 
+## 1.12
+
+### Nouveau
+
+- **Atlas PDF** (Avancé) : imprime une cavité dessinée dans Therion.
+  - *Plan d'ensemble*, de A4 à A0, avec le relief d'un MNT, la légende des seuls symboles
+    présents, le tableau des développements et les auteurs. Un réseau long est coupé en bandes.
+  - *Atlas* A4 ou A3 : couverture, tableau d'assemblage, index des lieux, planches avec renvois
+    et vignette de situation. Liens et signets cliquables.
+  - Les planches suivent les galeries, pour en avoir le moins possible. D'une version à
+    l'autre, les pages gardent leur numéro.
+  - Développements, dénivelés, noms et équipes viennent de Therion : rien à recopier.
+  - Rien à installer.
+
 ## 1.11.1
 
 ### Corrigé

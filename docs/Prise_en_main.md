@@ -16,6 +16,7 @@ partie se lit seule : allez droit à celle qu'il vous faut.
 | plusieurs relevés d'un même réseau | en faire un seul, sans doublon | [Réunir des topos](Reseau.md) |
 | un projet Therion et un relevé plus récent | ajouter ce qui manque | [Mettre à jour un projet](Reseau.md) |
 | un dossier exporté par Therion | voir la cavité sur la carte | [Import Therion](#import-therion) |
+| un projet Therion dessiné | imprimer un plan et un atlas | [Atlas PDF](Atlas.md) |
 | un vieux plan et sa coupe, sur papier | en tirer une polygonale 3D | [Topo ancienne](#topo-ancienne) |
 | un scan couché, à l'envers ou penché | le remettre droit | [Topo ancienne, Tourner…](#un-scan-couché-ou-penché--tournez-le) |
 | un relevé `.th` | faire le projet de bout en bout | [Projet Therion](#un-projet-therion-complet) |
@@ -23,7 +24,7 @@ partie se lit seule : allez droit à celle qu'il vous faut.
 ## Installer et ouvrir
 
 Il faut QGIS 3.22 ou plus récent. Dans QGIS : `Extensions → Installer/Gérer les
-extensions → Installer depuis un ZIP`, choisissez `SpeleoTools_1.11.1.zip`, puis cliquez
+extensions → Installer depuis un ZIP`, choisissez `SpeleoTools_1.12.zip`, puis cliquez
 sur l'icône SpeleoTools de la barre d'outils.
 
 Avant de commencer, réglez le **système de coordonnées du projet** (en bas à droite de

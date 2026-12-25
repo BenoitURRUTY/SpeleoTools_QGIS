@@ -35,6 +35,7 @@ d'images ne sont pas proposés.
 | Projets Therion : créer, régler, compiler, charger | [Therion.md](Therion.md) |
 | — toutes les options du thconfig | [Options_thconfig.md](Options_thconfig.md) |
 | Convertir un relevé d'un autre logiciel, ou vers un autre logiciel | [Conversion.md](Conversion.md) |
+| Imprimer un plan et un atlas | [Atlas.md](Atlas.md) |
 | Réunir plusieurs relevés, compléter un projet Therion | [Reseau.md](Reseau.md) |
 | Import des exports Therion | [Import_Therion.md](Import_Therion.md) |
 | Épaisseur de roche | [Epaisseur_roche.md](Epaisseur_roche.md) |
@@ -120,6 +121,8 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | `conversion/` | lecteurs de chaque format, modèle commun, écriture Therion et exports, comparaison de relevés (sans QGIS) |
 | `conversion_tab.py` | page Convertir une topo |
 | `reseau_tab.py` | pages Réunir des topos et Mettre à jour un projet |
+| `atlas/` | plan et atlas en PDF : export et lecture, dessin, étiquettes, découpage en planches |
+| `atlas_tab.py` | page Atlas PDF |
 | `gabarits_therion/` | modèles de projet |
 | `coupe_speleo_core.py`, `coupe_speleo_qgis.py`, `coupe_speleo_style.py` | coupe de cavité : calcul, couches, habillage |
 | `karst_nuage.py`, `karst_nuage_qgis.py` | prospection sur nuage : calcul, puis lecture et couches |

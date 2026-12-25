@@ -31,6 +31,7 @@ topographies anciennes (plan + coupe → polygonale 3D).
 | Outil | En deux mots |
 | --- | --- |
 | [Therion](Therion.md) | créer un projet depuis un `.th`, régler le [thconfig](Options_thconfig.md), compiler, charger, contrôler les boucles |
+| [Atlas PDF](Atlas.md) | plan d'ensemble et atlas à feuilleter d'une cavité dessinée dans Therion, avec index et renvois |
 | [Réunir des topos](Reseau.md) | un seul réseau depuis plusieurs relevés : visées communes, contradictions, jonctions |
 | [Mettre à jour un projet](Reseau.md) | ajouter à un projet Therion les visées d'un relevé plus récent, et rien d'autre |
 | [Épaisseur de roche](Epaisseur_roche.md) | distance verticale entre la cavité et la surface |

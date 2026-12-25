@@ -34,6 +34,7 @@ effectué (formules, paramètres, algorithmes appelés).
 - [Notice générale](docs/Notice.md) — installation, conventions, où est le code
 - [Onglet Therion](docs/Therion.md) et [toutes les options du thconfig](docs/Options_thconfig.md)
 - [Convertir une topo](docs/Conversion.md) d'un autre logiciel vers Therion, ou l'inverse
+- [Atlas PDF](docs/Atlas.md) : plan d'ensemble et atlas d'une cavité dessinée dans Therion
 - [Réunir des topos, mettre à jour un projet](docs/Reseau.md)
 - [Import Therion](docs/Import_Therion.md) · [Épaisseur de roche](docs/Epaisseur_roche.md)
 - [Visualisations MNT](docs/Visualisations_MNT.md)
@@ -53,6 +54,7 @@ effectué (formules, paramètres, algorithmes appelés).
 - ✅ **Export** d'un relevé ou d'un projet Therion vers Survex, Compass et Visual Topo
 - ✅ **Réunion de plusieurs relevés** en un seul réseau : visées communes, contradictions, jonctions, origine de chaque visée
 - ✅ **Mise à jour d'un projet Therion** depuis un relevé plus récent, sans toucher au travail fait à la main
+- ✅ **Plan et atlas en PDF** d'une cavité dessinée dans Therion : relief, légende, index des lieux, pages liées entre elles
 - ✅ **Coupe + terrain** : le profil du sol au-dessus de la coupe développée ou projetée
 - ✅ **Import Therion facilité** : conversion automatique SHP → GPKG avec styles
 - ✅ **Épaisseur de roche** au-dessus de la cavité
@@ -71,7 +73,7 @@ outils de traitement :
 | Famille | Outils |
 | --- | --- |
 | **Base** | Traitement MNT, Convertir une topo, Import Therion, Topo ancienne |
-| **Avancé** | Therion dans QGIS, Réunir des topos, Mettre à jour un projet, Coupe de cavité, Épaisseur de roche |
+| **Avancé** | Therion dans QGIS, Atlas PDF, Réunir des topos, Mettre à jour un projet, Coupe de cavité, Épaisseur de roche |
 | **En développement** | Prospection sur MNT, Prospection sur LiDAR, Coupe géologique |
 
 Un clic sur le nom d'une famille l'ouvre ou la referme. La fenêtre rouvre là où vous
