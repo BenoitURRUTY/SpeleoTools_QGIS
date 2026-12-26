@@ -355,10 +355,14 @@ class Carte:
     def groupe(self, survey):
         return tuple(survey[:len(self.racine) + 1])
 
-    def emprise(self):
-        P = [s["boite"] for s in self.scraps.values() if s["anneaux"]]
-        if self.visees:
-            V = np.array([p[:2] for v in self.visees for p in v[:2]])
+    def emprise(self, sans=()):
+        """`sans` : clés de cavités à ne pas compter."""
+        P = [s["boite"] for s in self.scraps.values() if s["anneaux"]
+             and self.cle(s["survey"]) not in sans]
+        V = [p[:2] for v in self.visees if self.cle(v[2]) not in sans
+             for p in v[:2]]
+        if V:
+            V = np.array(V)
             P.append((*V.min(0), *V.max(0)))
         P = np.array(P)
         return (P[:, 0].min(), P[:, 1].min(), P[:, 2].max(), P[:, 3].max())

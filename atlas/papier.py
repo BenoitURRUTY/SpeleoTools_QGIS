@@ -5,6 +5,7 @@ La même feuille sert au PDF et à l'image d'essai : seule la résolution change
 Les corps de texte sont en points, tout le reste en millimètres.
 """
 import math
+import re
 
 import numpy as np
 from qgis.PyQt import QtCore, QtGui
@@ -21,8 +22,43 @@ BLANC = (1, 1, 1)
 #: millimètres par point typographique
 PT = 25.4 / 72
 
-FORMATS = {"A4": (210, 297), "A3": (297, 420), "A2": (420, 594),
-           "A1": (594, 841), "A0": (841, 1189)}
+FORMATS = {"A5": (148, 210), "A4": (210, 297), "A3": (297, 420),
+           "A2": (420, 594), "A1": (594, 841), "A0": (841, 1189)}
+#: ceux que « Automatique » essaie, du plus petit au plus grand
+COURANTS = ("A4", "A3", "A2", "A1", "A0")
+#: bornes d'une feuille à ses mesures, en millimètres (un PDF s'arrête à 5080)
+COTE_MIN, COTE_MAX = 140, 5000
+
+
+def dimensions(nom):
+    """(largeur, hauteur) d'un format : « A3 », ou « 700x500 » en millimètres.
+    None s'il n'existe pas."""
+    if nom in FORMATS:
+        return FORMATS[nom]
+    m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", str(nom or ""))
+    if m:
+        q = int(m[1]), int(m[2])
+        if COTE_MIN <= min(q) and max(q) <= COTE_MAX:
+            return q
+    return None
+
+
+def libelle(nom):
+    """« 700x500 » : « 700 × 500 mm »."""
+    return nom if nom in FORMATS else nom.replace("x", " × ") + " mm"
+
+
+def equivalent(nom):
+    """Le côté d'un carré qui se lit comme cette feuille : une bande de
+    traceur très longue ne demande pas des lettres d'affiche."""
+    w, h = dimensions(nom)
+    return min((w * h) ** .5, 1.6 * min(w, h))
+
+
+def proche(nom):
+    """Le format courant qui ressemble le plus à celui-ci."""
+    return min(FORMATS, key=lambda k: abs(math.log(
+        equivalent(k) / equivalent(nom))))
 
 
 def couleur(c, alpha=1.0):

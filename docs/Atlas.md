@@ -5,9 +5,9 @@ nav_order: 3.7
 
 # Atlas PDF
 
-Imprimer une cavité dessinée dans Therion : un **plan d'ensemble** et une **coupe**
-sur une feuille, de A4 à A0, et un **atlas** A4 ou A3 à feuilleter, avec tableau d'assemblage, index des lieux et renvois
-d'une page à l'autre.
+Imprimer une cavité dessinée dans Therion : un **plan d'ensemble**, une **coupe**, ou les
+**deux sur la même feuille**, de A5 à A0 ou à vos mesures, et un **atlas** à feuilleter, avec tableau
+d'assemblage, index des lieux et renvois d'une page à l'autre.
 
 Therion fait déjà un atlas, découpé selon une grille fixe. Celui-ci place chaque page là où il y
 a des galeries, pour en avoir le moins possible, et range les noms pour qu'ils ne se
@@ -37,7 +37,9 @@ seul le cheminement est tracé.
 | Réglage | Effet |
 | --- | --- |
 | Feuille, échelle « Automatique » | le plan prend la plus petite feuille qui donne une échelle lisible ; l'atlas est au 1/200, 1/500 ou 1/750 selon la longueur du réseau |
+| Feuille | de A5 à A0 pour le plan et la coupe, de A5 à A2 pour l'atlas, ou [à vos mesures](#une-feuille-à-vos-mesures) |
 | Coupe | les dessins en coupe développée (`-projection extended`) ou projetée (`[elevation 17]`), avec les lignes d'altitude. Si le projet a les deux, celle qui a le plus de dessins est prise ; après **Lire**, une liste permet de choisir l'autre |
+| Plan et coupe ensemble | les deux dessins sur une feuille A3, [à la même échelle](#plan-et-coupe-sur-une-feuille) |
 | Note | un texte libre, sous les auteurs du plan |
 | Jonctions ouvertes | une par ligne, `12@riviere ; 45@affluent ; écart 85 m` : un trait rouge entre deux stations qui devraient se rejoindre |
 | Garder les numéros de planche | les galeries nouvelles vont sur des planches ajoutées à la fin. Décochez pour tout ranger et numéroter à neuf |
@@ -51,6 +53,42 @@ Rien d'autre ne change dans le projet.
 ![Le plan d'ensemble](images/atlas_plan.png)
 
 ![La coupe développée](images/atlas_coupe.png)
+
+### Plan et coupe sur une feuille
+
+![Le plan et la coupe d'une cavité sur une feuille A3](images/atlas_plan_coupe.png)
+
+Le plan et la coupe sont à la **même échelle**, avec une seule légende, une seule barre d'échelle
+et un seul tableau. Le plugin essaie la feuille en largeur et en hauteur, les dessins côte à côte
+et l'un sous l'autre, et garde ce qui donne la plus grande échelle.
+
+L'**A3** est proposé : plié en deux, il se range avec des feuilles A4, et il se photocopie partout.
+Ce qu'on peut en attendre :
+
+| Cavité | Échelle sur un A3 |
+| --- | --- |
+| moins de 100 m | 1/250 |
+| 300 à 400 m | 1/500 à 1/1000 |
+| 1 à 2 km | 1/1500 à 1/3000 |
+| au-delà | 1/3000 ou plus petit : prenez l'A2, ou un plan et une coupe séparés |
+
+Au-delà du 1/1500, les symboles ne sont plus dessinés. « Automatique » choisit la plus petite
+feuille qui donne une échelle lisible, souvent plus grande que l'A3.
+
+### Une feuille à vos mesures
+
+Au bout de la liste des feuilles, **Personnalisée…** demande la largeur et la hauteur en
+millimètres, de 140 à 5000. La feuille sort dans ce sens, sans être tournée ; les formats A, eux, se
+tournent tout seuls pour gagner de la place.
+
+| Pour | Mettez |
+| --- | --- |
+| un traceur | la largeur du rouleau (610, 914 mm…), et la longueur que vous voulez |
+| un panneau d'exposition | ses dimensions exactes |
+| un atlas à lire à l'écran | 297 × 210 : des pages A4 en largeur |
+
+La taille des textes suit celle de la feuille. Une page d'atlas fait au moins 140 mm de large et
+170 mm de haut. Votre taille est gardée avec les réglages du projet.
 
 ### L'ordre des planches
 

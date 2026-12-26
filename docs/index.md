@@ -32,7 +32,7 @@ topographies anciennes (plan + coupe → polygonale 3D).
 | --- | --- |
 | [Therion](Therion.md) | créer un projet depuis un `.th`, régler le [thconfig](Options_thconfig.md), compiler, charger, contrôler les boucles |
 | [Contrôler un projet](Controle.md) | erreurs de saisie, boucles et fautes probables, jonctions, dessins incomplets, chiffres et graphiques |
-| [Atlas PDF](Atlas.md) | plan d'ensemble, coupe et atlas à feuilleter d'une cavité dessinée dans Therion, avec index et renvois |
+| [Atlas PDF](Atlas.md) | plan, coupe (ou les deux sur une feuille) et atlas à feuilleter d'une cavité dessinée dans Therion, avec index et renvois |
 | [Réunir ou compléter](Reseau.md) | un seul réseau depuis plusieurs relevés, ou ajouter à un projet Therion les visées d'un relevé plus récent |
 | [Épaisseur de roche](Epaisseur_roche.md) | distance verticale entre la cavité et la surface |
 | [Coupe de cavité](Coupe_speleo.md) | coupe développée ou projetée, avec le profil du terrain au-dessus |
@@ -43,7 +43,7 @@ topographies anciennes (plan + coupe → polygonale 3D).
 | --- | --- |
 | [Prospection karstique](Prospection.md) | cuvettes typées, bassins d'alimentation, candidats classés |
 | [Prospection sur nuage de points](Prospection_nuage.md) | trous du semis LiDAR, ouvertures plus petites que la maille d'un MNT |
-| [Coupe géologique](Coupe_geologique.md) | coupe verticale le long d'un tracé, contacts orientés, plis, chevauchements, série propagée, cavités 3D projetées |
+| [Coupe géologique](Coupe_geologique.md) | coupe verticale le long d'un tracé, contacts orientés, plis, chevauchements, corrections à la souris, cavités 3D projetées |
 
 Tous les traitements existent aussi dans la [boîte à outils Processing](Processing.md) : en
 lot, en modèle ou en ligne de commande.
@@ -58,12 +58,10 @@ appelés. Rien n'est laissé en boîte noire.
 
 Le tracé se choisit d'un clic sur la carte ; les contacts sont orientés
 automatiquement — mesure structurale si elle existe, sinon plan ajusté sur le contact
-drapé sur le MNT — puis corrigés dans une seconde fenêtre. Les plis sont construits
-en arcs concentriques quand un même contact est recoupé plusieurs fois, les failles
-coupent et décalent les interfaces, et un chevauchement transporte son compartiment
-supérieur le long du plan de faille, ce qui redouble la série. À partir des épaisseurs
-de la colonne stratigraphique, toute la série est propagée sous les affleurements, et
-la construction s'interrompt d'elle-même là où le pli se referme. Les cavités et les
+drapé sur le MNT. La série est ensuite dessinée en profondeur : chaque limite passe par
+tous ses affleurements et suit les pendages, compartiment par compartiment entre les
+failles. Tout se corrige **à la souris** : on tire un pendage, une faille ou une limite, et
+la coupe suit. Les corrections sont gardées avec le projet QGIS. Les cavités et les
 points 3D situés dans un couloir réglable autour du tracé sont projetés dans la coupe,
 avec leur écart au tracé. La carte géologique peut être vectorielle ou une simple
 image raster ou WMS.

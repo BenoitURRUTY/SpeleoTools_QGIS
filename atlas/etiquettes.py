@@ -195,6 +195,8 @@ class Couverture:
     """Part de galerie sous un rectangle de la feuille, en temps constant."""
 
     def __init__(self, rendu, v, finesse=3.0):
+        # une feuille de traceur ne doit pas remplir la mémoire
+        finesse = min(finesse, (2e7 / (v.w * v.h)) ** .5)
         w, h = int(v.w * finesse) + 1, int(v.h * finesse) + 1
         image = QtGui.QImage(w, h, QtGui.QImage.Format.Format_RGB32)
         image.fill(Qt.GlobalColor.black)

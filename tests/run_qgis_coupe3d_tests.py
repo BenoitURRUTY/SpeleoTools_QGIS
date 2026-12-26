@@ -155,6 +155,9 @@ QgsProject.instance().addMapLayer(points)
 
 # ── dialogue ──────────────────────────────────────────────────────────
 dlg = SpeleoToolsDialog(None, iface=iface)
+# ces essais portent sur la construction à épaisseurs constantes ; l'autre est
+# dans run_qgis_coupe_edition_tests.py
+dlg.chkCgContacts.setChecked(False)
 out_dir = os.path.join(WORK, "sortie")
 dlg.editCgNom.setText("Coupe 3D")
 dlg.editCgOutDir.setText(out_dir)
@@ -394,7 +397,7 @@ modele = dlg._cg_modele
 print("✔ faille avec champ pendage : la valeur du champ est conservée")
 
 # ── outils de la fenêtre d'interprétation ────────────────────────────
-from SpeleoTools.coupe_geol_tab import DessinFaille, ObservationDialog
+from SpeleoTools.coupe_geol_tab import ObservationDialog
 
 editeur = dlg._cg_dialog
 editeur.onglets.setCurrentIndex(0)
@@ -451,19 +454,6 @@ editeur.table.item(ligne, 1).setText("950")
 editeur.lire()
 assert abs(modele["interfaces"][ligne]["x"] - 950.0) < 1e-6
 print("✔ position d'une observation modifiable dans la table")
-
-# tracé d'une faille à la main
-fenetre = DessinFaille(modele, lambda m, e: None, editeur)
-faille = fenetre.faille()
-fenetre.definir((0.0, 1000.0), (100.0, 900.0))      # pente −1 → 45° vers l'est
-assert faille["source"] == "saisie"
-assert abs(faille["pendage"] - 45.0) < 0.5, faille["pendage"]
-assert abs(faille["pendage_apparent"] + 45.0) < 0.5, faille["pendage_apparent"]
-fenetre.spinPendage.setValue(-62.0)          # saisie directe du pendage apparent
-assert abs(faille["pendage"] - 62.0) < 0.5, faille["pendage"]
-assert abs(faille["pendage_apparent"] + 62.0) < 0.5, faille["pendage_apparent"]
-print("✔ faille tracée à la main : %.0f° vers %.0f°"
-      % (faille["pendage"], faille["azimut"]))
 
 # ── canevas SVG : la surface et les failles, rien d'autre ────────────
 import xml.etree.ElementTree as ET

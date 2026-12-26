@@ -1,5 +1,39 @@
 # Journal des versions
 
+## 1.15
+
+### Nouveau
+
+- **Atlas PDF, « Plan et coupe ensemble »** : les deux dessins sur une feuille A3 (de A4 à A0 au
+  choix), à la même échelle, avec une seule légende. La feuille se tourne et se partage toute seule
+  pour donner la plus grande échelle.
+- **Taille de la feuille** : A5 en plus, A5 et A2 pour l'atlas, et « Personnalisée… » pour une
+  feuille à ses mesures (rouleau de traceur, panneau, pages en largeur).
+
+- **Coupe géologique, tous les contacts** : chaque limite passe par ses affleurements et suit les
+  pendages, avec des épaisseurs qui varient (méthode du champ de potentiel). Avant, la série était
+  calée sur un seul contact par compartiment, et la coupe pouvait contredire la carte. La part du
+  profil où elles s'accordent est affichée. L'ancienne construction reste disponible.
+- **Coupe géologique à la souris** : on tire un trait de pendage, une faille ou une limite, et la
+  coupe suit. Pendages posés n'importe où, clic droit, annuler et rétablir, série que l'on
+  réordonne en glissant. matplotlib ne sert plus qu'à la figure exportée.
+- **Coupe géologique, corrections gardées** dans le projet QGIS et à côté des sorties : elles
+  reviennent quand on reconstruit la coupe, même si le tracé a un peu bougé.
+- **Dépôts superficiels** (éboulis, moraines, alluvions) reconnus et posés sur la série.
+
+### Corrigé
+
+- **Coupe géologique** :
+  - l'ordre de la série tenait compte du pendage seul : des couches horizontales sur un versant
+    sortaient à l'envers. Il est maintenant comparé à la pente du terrain ;
+  - dans un pli dissymétrique, les deux flancs recevaient le même pendage ;
+  - un contact observé du côté mobile d'une faille était décalé de son affleurement ;
+  - les raccords de Busk ne respectaient pas les pendages quand il fallait deux rayons ;
+  - un champ `direction` de failles ou de mesures était lu comme un azimut de pendage ;
+  - sur la figure, un nom de formation pouvait tomber dans la couche voisine.
+- **Plan d'ensemble** : il n'est plus coupé en deux parties quand cela ne donne pas une plus grande
+  échelle.
+
 ## 1.14.2
 
 ### Nouveau

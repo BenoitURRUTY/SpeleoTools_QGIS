@@ -556,7 +556,21 @@ class InterfaceMixin:
             g = getattr(self, nom)
             g.installEventFilter(self._ui_suiveur)
             g.setVisible(g.isEnabledTo(g.parentWidget()))
+        self.chkCgContacts = QtWidgets.QCheckBox()
+        self.chkCgContacts.setChecked(True)
+        self.chkCgContacts.setToolTip(
+            "Les couches passent par tous les contacts de la carte et suivent "
+            "les pendages ; leur épaisseur varie d'un contact à l'autre. "
+            "Décoché : épaisseurs constantes, à partir d'un seul contact.")
+        v = self.chkCgPropager.parentWidget().layout()
+        v.insertWidget(v.indexOf(self.chkCgPropager) + 1, self.chkCgContacts)
+        self.chkCgPropager.toggled.connect(self.chkCgContacts.setEnabled)
+        self.btnCgEditer.setText("Corriger la coupe…")
+        self.btnCgEditer.setToolTip(
+            "Ouvre la coupe : pendages, failles et limites se corrigent à la "
+            "souris.")
         for nom, court in (
+                ("chkCgContacts", "Passer par tous les contacts de la carte"),
                 ("chkCgSansMesures", "Ignorer les mesures structurales"),
                 ("chkCgPropager", "Propager la série sous les affleurements"),
                 ("chkCgHabillage", "Habiller la figure")):

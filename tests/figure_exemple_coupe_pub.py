@@ -283,17 +283,6 @@ dlg.spinCgExag.setValue(1.0)
 dlg._cg_construire()
 modele = dlg._cg_modele
 
-# colonne : épaisseurs vraies, comme les saisirait l'utilisateur
-modele["colonne"] = [dict(formation=nom, epaisseur=e, origine="saisie",
-                          ordre=i + 1, couleur=COULEURS[nom])
-                     for i, (nom, e) in enumerate(zip(NOMS, EPAISSEURS))]
-# référence : un contact du toit de l'Urgonien, orienté par une mesure
-candidats = [it for it in modele["interfaces"]
-             if it["source"] == "mesure"
-             and {it["formation_gauche"], it["formation_droite"]} ==
-             {NOMS[K_REF - 1], NOMS[K_REF]}]
-assert candidats, [it["nom"] for it in modele["interfaces"]]
-modele["ref_nom"] = candidats[0]["nom"]
 # chevauchement : 600 m de déplacement le long du plan
 for fa in modele["failles"]:
     fa["mode"] = "chevauchement"

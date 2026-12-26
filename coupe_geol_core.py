@@ -69,6 +69,41 @@ def slope_to_dip(slope, section_azimuth):
     return dip, az
 
 
+def dip_from_apparent(slope, dip_azimuth, section_azimuth):
+    """Pendage réel d'un plan dont on a corrigé la pente dans la coupe, en
+    gardant sa direction.
+
+    Si la coupe est presque dans la direction des couches, un pendage
+    apparent ne dit plus rien du pendage réel : le plan est alors supposé
+    perpendiculaire à la coupe. Rend `(pendage, azimut)`.
+    """
+    c = math.cos(math.radians(dip_azimuth - section_azimuth))
+    if abs(c) < 0.2:
+        return slope_to_dip(slope, section_azimuth)
+    dip = math.degrees(math.atan(-slope / c))
+    if dip < 0:
+        return -dip, (dip_azimuth + 180.0) % 360.0
+    return dip, dip_azimuth % 360.0
+
+
+def dip_azimuth_from_field(valeur, champ):
+    """Azimut de pendage lu dans un champ de la couche.
+
+    « direction » ou « strike » donne la ligne horizontale du plan, à 90° de
+    l'azimut de pendage ; le plan est supposé plonger à droite, selon la
+    règle de la main droite.
+    """
+    v = float(valeur)
+    if est_une_direction(champ):
+        v += 90.0
+    return v % 360.0
+
+
+def est_une_direction(champ):
+    return str(champ or "").strip().lower() in (
+        "direction", "strike", "dir", "dir_plan", "dir_couche")
+
+
 # ═══════════════════════════════════════════════════════════════════════
 #   2) ESTIMATION D'UN PLAN SUR UNE TRACE DE CONTACT DRAPÉE SUR LE MNT
 # ═══════════════════════════════════════════════════════════════════════
@@ -186,16 +221,13 @@ def busk_curve(controls, x_min, x_max, z_min, z_max=None, step=None):
 
     controls : [(x, z, pente)] — au moins un point ; triés par x.
 
-    Entre deux points de contrôle voisins, le centre de courbure est
-    l'intersection des normales à la stratification en chacun des deux
-    points : c'est la construction de Busk, qui suppose un pli concentrique
-    (épaisseur conservée). Quand les deux rayons diffèrent — les points ne
-    sont pas rigoureusement sur un même cercle — le rayon varie linéairement
-    avec l'angle, de sorte que la courbe passe exactement par les deux points
-    et reste tangente aux deux pendages.
+    Entre deux points de contrôle voisins, le raccord est un arc de cercle :
+    c'est la construction de Busk, qui suppose un pli concentrique (épaisseur
+    conservée). Quand un seul cercle ne peut pas passer par les deux points
+    avec les deux pendages, il en faut deux, tangents l'un à l'autre : la
+    courbe passe exactement par les points et respecte les deux pendages.
 
-    Quand les deux normales sont parallèles (pendages identiques), le
-    raccord est un segment de droite. Au-delà des points extrêmes, la courbe
+    Au-delà des points extrêmes, la courbe
     est prolongée par sa tangente, choix volontairement prudent : prolonger
     l'arc refermerait le pli sans aucune donnée pour le justifier.
     """
@@ -231,52 +263,45 @@ def busk_curve(controls, x_min, x_max, z_min, z_max=None, step=None):
     return _clip_to_box(clean, x_min, x_max, z_min, z_max, n_sub=1)
 
 
-def _normal_line(x, z, slope):
-    """Point et direction de la normale à une interface de pente donnée."""
-    # tangente (1, slope) normalisée → normale (-slope, 1)
-    n = math.hypot(slope, 1.0)
-    return (x, z), (-slope / n, 1.0 / n)
-
-
-def _intersect_lines(p1, d1, p2, d2):
-    """Intersection de deux droites paramétrées (point, direction)."""
-    det = d1[0] * (-d2[1]) - d1[1] * (-d2[0])
-    if abs(det) < 1e-12:
-        return None
-    bx, bz = p2[0] - p1[0], p2[1] - p1[1]
-    t = (bx * (-d2[1]) - bz * (-d2[0])) / det
-    return (p1[0] + t * d1[0], p1[1] + t * d1[1])
-
-
 def _busk_segment(a, b, step):
-    """Arc de Busk entre deux points de contrôle (x, z, pente)."""
-    xa, za, sa = a
-    xb, zb, sb = b
-    pa, na = _normal_line(xa, za, sa)
-    pb, nb = _normal_line(xb, zb, sb)
-    centre = _intersect_lines(pa, na, pb, nb)
+    """Raccord entre deux points de contrôle (x, z, pente) : un arc de cercle,
+    ou deux arcs tangents l'un à l'autre."""
+    p, q = np.array(a[:2], float), np.array(b[:2], float)
+    t1, t2 = (np.array([1.0, s]) / math.hypot(1.0, s) for s in (a[2], b[2]))
+    v = q - p
+    vv, vt, k = float(v @ v), float(v @ (t1 + t2)), 2 * (1 - float(t1 @ t2))
+    if vv < 1e-12:
+        return [tuple(p), tuple(q)]
+    if k > 1e-12:
+        d = (-vt + math.sqrt(vt * vt + k * vv)) / k
+    elif abs(vt) > 1e-9:
+        d = vv / (2 * vt)
+    else:
+        return [tuple(p), tuple(q)]
+    milieu = 0.5 * (p + q + d * (t1 - t2))
+    aller = _arc(p, t1, milieu, step)
+    retour = _arc(q, -t2, milieu, step)
+    return aller[:-1] + retour[::-1]
 
-    if centre is None or abs(sa - sb) < 1e-9:
-        return [(xa, za), (xb, zb)]            # pendages égaux : droite
 
-    ra = math.hypot(xa - centre[0], za - centre[1])
-    rb = math.hypot(xb - centre[0], zb - centre[1])
-    ang_a = math.atan2(za - centre[1], xa - centre[0])
-    ang_b = math.atan2(zb - centre[1], xb - centre[0])
-    # on prend le plus petit arc
-    d_ang = (ang_b - ang_a + math.pi) % (2 * math.pi) - math.pi
-    if abs(d_ang) < 1e-9:
-        return [(xa, za), (xb, zb)]
-
-    n = max(8, int(abs(d_ang) * max(ra, rb) / max(step, 1e-6)))
-    n = min(n, 2000)
-    out = []
-    for k in range(n + 1):
-        t = k / float(n)
-        ang = ang_a + t * d_ang
-        r = ra + t * (rb - ra)                 # rayon mélangé : passe par A et B
-        out.append((centre[0] + r * math.cos(ang), centre[1] + r * math.sin(ang)))
-    return out
+def _arc(p, t, q, step):
+    """Points de l'arc de cercle qui part de p dans la direction t et va à q."""
+    v = q - p
+    n = np.array([-t[1], t[0]])
+    h = float(n @ v)
+    if abs(h) < 1e-9 * max(1.0, float(np.hypot(*v))):
+        return [tuple(p), tuple(q)]                    # tout droit
+    r = float(v @ v) / (2 * h)                         # signé : centre à gauche
+    centre = p + r * n
+    a0 = math.atan2(*(p - centre)[::-1])
+    angle = math.atan2(*(q - centre)[::-1]) - a0
+    angle = angle % (2 * math.pi) if r > 0 else -((-angle) % (2 * math.pi))
+    m = int(min(2000, max(8, abs(angle * r) / max(step, 1e-6))))
+    A = a0 + angle * np.arange(m + 1) / m
+    P = np.column_stack([centre[0] + abs(r) * np.cos(A),
+                         centre[1] + abs(r) * np.sin(A)])
+    P[0], P[-1] = p, q
+    return [tuple(x) for x in P.tolist()]
 
 
 def z_topo(topo, x):
@@ -385,7 +410,7 @@ def fault_slip_vector(slope, deplacement):
     return (sens * d / n, sens * d * slope / n)
 
 
-def apply_fault(curve, fault, cut_only=False):
+def apply_fault(curve, fault, cut_only=False, ancre=None):
     """Découpe une interface par une faille et décale le compartiment mobile.
 
     curve : [(x, z)] interface continue
@@ -400,6 +425,10 @@ def apply_fault(curve, fault, cut_only=False):
                 translaté suivant le plan, pas verticalement : c'est ce qui
                 fait réapparaître la série du compartiment chevauchant
                 au-dessus de celle du compartiment chevauché.
+
+    ancre : le point où l'interface a été observée. Là, elle est en place : si
+    ce point est du côté mobile, c'est l'autre côté que l'on décale, en sens
+    inverse.
 
     Retourne une liste de tronçons : l'interface n'est pas tracée à travers
     la faille, et chaque tronçon porte le déplacement de son compartiment.
@@ -432,6 +461,8 @@ def apply_fault(curve, fault, cut_only=False):
     if len(courant) >= 2:
         morceaux.append((signe_courant, courant))
 
+    if ancre is not None and _side_of_fault(*ancre, x0, z0, slope) == cote:
+        cote, vecteur = -cote, (-vecteur[0], -vecteur[1])
     out = []
     for signe, pts in morceaux:
         dx, dz = vecteur if signe == cote else (0.0, 0.0)
@@ -874,6 +905,49 @@ def boundary_index(formations, a, b):
     return max(ia, ib)
 
 
+def isolines(X, Z, T, v):
+    """Courbes de niveau T = v sur une grille régulière : [[(x, z)]].
+
+    `T[i, j]` est la valeur en (X[j], Z[i]). Chaque maille coupée donne un ou
+    deux segments ; ils sont ensuite mis bout à bout.
+    """
+    D = np.where(T == v, 1e-9 * (np.ptp(T) or 1.0), T - v)
+    S = D > 0
+    suite = {}
+    code = (S[:-1, :-1] * 1 + S[:-1, 1:] * 2 + S[1:, 1:] * 4 + S[1:, :-1] * 8)
+
+    def sur(i, j, horizontal):
+        """Le point où la courbe coupe une arête."""
+        if horizontal:
+            a, b = D[i, j], D[i, j + 1]
+            return X[j] + (X[j + 1] - X[j]) * a / (a - b), Z[i]
+        a, b = D[i, j], D[i + 1, j]
+        return X[j], Z[i] + (Z[i + 1] - Z[i]) * a / (a - b)
+    #: arêtes : 0 bas, 1 droite, 2 haut, 3 gauche
+    CAS = {1: ((3, 0),), 2: ((0, 1),), 3: ((3, 1),), 4: ((1, 2),),
+           5: ((3, 0), (1, 2)), 6: ((0, 2),), 7: ((3, 2),), 8: ((2, 3),),
+           9: ((0, 2),), 10: ((0, 1), (2, 3)), 11: ((1, 2),), 12: ((1, 3),),
+           13: ((0, 1),), 14: ((0, 3),)}
+    for i, j in zip(*np.nonzero((code > 0) & (code < 15))):
+        E = ((i, j, True), (i, j + 1, False), (i + 1, j, True), (i, j, False))
+        for a, b in CAS[int(code[i, j])]:
+            suite.setdefault(E[a], []).append(E[b])
+            suite.setdefault(E[b], []).append(E[a])
+    courbes = []
+    # d'abord les courbes ouvertes, par un bout ; puis les fermées
+    for depart in [e for e, q in suite.items() if len(q) == 1] + list(suite):
+        if not suite.get(depart):
+            continue
+        P, e = [depart], depart
+        while suite.get(e):
+            f = suite[e].pop()
+            suite[f].remove(e)
+            P.append(f)
+            e = f
+        courbes.append([tuple(map(float, sur(*q))) for q in P])
+    return courbes
+
+
 def palette_formations(noms, saturation=(0.45, 0.30), valeur=(0.92, 0.78)):
     """Couleurs distinctes et stables pour une liste de formations.
 
@@ -949,6 +1023,27 @@ def order_formations(noms, votes, cle=None):
         sortie.append(choisi)
         restants.remove(choisi)
     return sortie
+
+
+def ground_slope(topo, x, portee):
+    """Pente du terrain autour de x, sur `portee` mètres de chaque côté."""
+    a = max(topo[0][0], x - portee)
+    b = min(topo[-1][0], x + portee)
+    return (z_topo(topo, b) - z_topo(topo, a)) / max(b - a, 1e-6)
+
+
+def upper_side(pente, pente_sol):
+    """De quel côté d'un contact est la formation du dessus ?
+
+    Ce n'est pas le pendage seul qui le dit, mais le pendage comparé à la
+    pente du terrain : des couches horizontales montrent les plus récentes en
+    haut du versant, de quelque côté qu'il soit. Rend `(côté, netteté)` :
+    côté > 0 pour la formation de droite ; netteté, le sinus de l'angle entre
+    la couche et le sol, presque nul quand on ne peut pas trancher.
+    """
+    n = (pente_sol - pente) / (math.hypot(1.0, pente)
+                               * math.hypot(1.0, pente_sol))
+    return (1.0 if n > 0 else -1.0), abs(n)
 
 
 def thickness_between(x_a, z_a, x_b, z_b, pente):

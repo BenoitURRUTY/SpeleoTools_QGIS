@@ -13,8 +13,9 @@ import numpy as np
 from . import etiquettes as et
 from . import liens, planches
 from .lecture import ErreurAtlas
-from .papier import (BLANC, FORMATS, GRIS, PT, ROUGE, Feuille, Vue,
-                     police_conseillee)
+from .papier import (BLANC, COURANTS, FORMATS, GRIS, PT, ROUGE, Feuille, Vue,
+                     dimensions, equivalent, libelle, police_conseillee,
+                     proche)
 from .rendu import (Rendu, barre, longueur_barre, niveaux, nord,
                     quadrillage)
 
@@ -33,6 +34,7 @@ DEFAUTS = dict(
     titre="", lieu="", auteurs="", credit="", note="", police="",
     couleurs="reseau", ecarts="", coupe=False, coupe_projection="",
     coupe_format="auto", coupe_echelle=0,
+    double=False, double_format="A3", double_echelle=0,
     plan=True, plan_format="auto", plan_echelle=0,
     atlas=True, atlas_format="A4", atlas_echelle=0, garder=True, planches=None)
 
@@ -92,6 +94,7 @@ class Ouvrage:
                 carte.lignes[i] = [l for l in L if l["type"] != "arrow" or
                                    np.hypot(*(l["p"][0] - l["p"][-1])) < 60]
         self.perdues = []
+        self.avec_coupe = ""              # plan et coupe sur la même feuille
 
     def pause(self):
         if self._arreter():
@@ -204,12 +207,26 @@ class Ouvrage:
     #   LE PLAN
     # ══════════════════════════════════════════════════════════════
     _CORPS = {"A0": (12.6, 66, 22), "A1": (10.5, 48, 18), "A2": (9, 36, 15),
-              "A3": (7.5, 26, 12), "A4": (6.4, 19, 9)}
+              "A3": (7.5, 26, 12), "A4": (6.4, 19, 9),
+              "A5": (5.4, 14, 7)}
+
+    @classmethod
+    def corps_du_format(cls, nom):
+        """Corps du texte, du titre, et marge ; entre deux formats courants,
+        on prend entre les deux."""
+        if nom in cls._CORPS:
+            return cls._CORPS[nom]
+        k = list(FORMATS)
+        return tuple(float(np.interp(
+            equivalent(nom), [equivalent(f) for f in k],
+            [cls._CORPS[f][i] for f in k])) for i in range(3))
 
     def _essai_plan(self, F, nom, paysage, detail):
         """Dimensions d'un plan sur ce format : tout sauf l'échelle."""
-        corps, titre, M = self._CORPS[nom]
-        pw, ph = FORMATS[nom][::-1] if paysage else FORMATS[nom]
+        corps, titre, M = self.corps_du_format(nom)
+        pw, ph = dimensions(nom)
+        if paysage and nom in FORMATS:   # une feuille à ses mesures ne tourne pas
+            pw, ph = ph, pw
         tete = M + titre * PT * .75 + titre * .36 * PT * 1.9 + 3
         W = pw - 2 * M
         for _ in range(24):
@@ -288,6 +305,7 @@ class Ouvrage:
         if self._maille_plan:
             t += (" · altitudes tous les %d m" if self.c.coupe
                   else " · quadrillage de %d m") % self._maille_plan
+        t += self.avec_coupe
         if self.relief is not None:
             t += " · courbes tous les %d m" % self.relief.pas_courbes(den)[0]
         F.paragraphe(t, x2 + 13 * s, yb + 9.5 * s, w2 - 13 * s, corps * .85)
@@ -316,7 +334,7 @@ class Ouvrage:
             try:
                 q = self._choisir_plan(F, emprise)
                 if m is None or q["den"] < m["den"] or \
-                        FORMATS[q["nom"]] < FORMATS[m["nom"]]:
+                        dimensions(q["nom"]) < dimensions(m["nom"]):
                     return q
             except ErreurAtlas:
                 pass
@@ -330,14 +348,22 @@ class Ouvrage:
         Q, rangs, cles = planches.echantillonner(self.rendu, 5.0)
         g = planches.amas(Q, 100.0)
         n = np.bincount(g)
+        self.cles_hors = set()
         ecarts = np.nonzero(n < .02 * len(Q))[0]
         if not len(ecarts) or n[ecarts].sum() > .08 * len(Q):
             return None, []
         m = np.isin(g, ecarts)
         noms = {cles[k] for k in np.unique(rangs[m])}
-        P = Q[~m]
+        P, self.cles_hors = Q[~m], noms
         return (*P.min(0), *P.max(0)), sorted(
             self.c.cavites[k]["titre"] for k in noms if k in self.c.cavites)
+
+    @staticmethod
+    def echelle_visee(grand):
+        """Ce qu'on attend d'une cavité longue de `grand` mètres."""
+        return next(e for limite, e in (
+            (100, 200), (300, 500), (800, 1000), (2000, 2000), (6000, 2500),
+            (15000, 5000), (1e12, 10000)) if grand <= limite)
 
     def _choisir_plan(self, F, emprise):
         quoi = "coupe" if self.c.coupe else "plan"
@@ -346,12 +372,8 @@ class Ouvrage:
         x0, y0, x1, y1 = emprise
         w, h = max(x1 - x0, 5.0), max(y1 - y0, 5.0)
         grand = max(w, h)
-        vise = echelle or next(
-            e for limite, e in ((100, 200), (300, 500), (800, 1000), (2000, 2000),
-                                (6000, 2500), (15000, 5000), (1e12, 10000))
-            if grand <= limite)
-        noms = [format_] if format_ in FORMATS \
-            else ["A4", "A3", "A2", "A1", "A0"]
+        vise = echelle or self.echelle_visee(grand)
+        noms = [format_] if dimensions(format_) else COURANTS
         self._maille_plan = 0
         for nom in noms:
             essais = []
@@ -360,8 +382,12 @@ class Ouvrage:
                 if m["H"] < 30:
                     continue
                 ecart = m["W"] * .02 + 3
-                b = planches.bandes(w * 1.04, h * 1.04, m["W"], m["H"], ecart,
-                                    maxi=1 if self.c.coupe else 4)
+                # on ne coupe le plan que si l'échelle imprimée y gagne
+                B = [planches.bandes(w * 1.04, h * 1.04, m["W"], m["H"], ecart,
+                                     maxi=n)
+                     for n in range(1, 2 if self.c.coupe else 5)]
+                vaut = max(echelle_ronde(B[-1][0]), echelle)
+                b = next(q for q in B if echelle_ronde(q[0]) <= vaut)
                 essais.append((echelle_ronde(b[0]), b[1], b[0], m, b,
                                ecart))
             if not essais:
@@ -376,7 +402,7 @@ class Ouvrage:
                 raise ErreurAtlas(
                     "Au 1/%d, %s ne tient pas sur une feuille %s. Cela tient "
                     "au 1/%d." % (echelle, "la coupe" if self.c.coupe
-                                  else "le plan", nom, den))
+                                  else "le plan", libelle(nom), den))
             den = echelle
         m.update(den=den, n=b[1], sens=b[2], ecart=ecart,
                  emprise=(x0 - .02 * w, y0 - .02 * h,
@@ -406,8 +432,9 @@ class Ouvrage:
         self.ecrire_pdf(chemin, faire)
         return resume
 
-    def _dessiner_plan(self, F, m):
-        r, M, den, pw = self.r, m["M"], m["den"], m["pw"]
+    def _dessiner_tete(self, F, m, quoi):
+        """Titre à gauche, chiffres à droite, un trait dessous."""
+        r, M, pw = self.r, m["M"], m["pw"]
         corps = m["titre"]
         n1, n2 = self.chiffres()
         droite = max(F.largeur(n1, corps * .5, gras=True),
@@ -419,16 +446,51 @@ class Ouvrage:
         ys = yt + m["titre"] * .36 * PT * 1.75
         F.ecrire(r["titre"], M, yt, corps, gras=True)
         F.ecrire("  ·  ".join(x for x in (
-            r["lieu"].strip(), "%s au 1/%d" % (
-                self.c.coupe or "plan", den)) if x),
-            M, ys,
-            m["titre"] * .36, GRIS)
+            r["lieu"].strip(), "%s au 1/%d" % (quoi, m["den"])) if x),
+            M, ys, m["titre"] * .36, GRIS)
         F.ecrire(n1, pw - M, yt, m["titre"] * .5, gras=True, cale="d")
         F.ecrire(n2, pw - M, ys, m["titre"] * .27, GRIS, cale="d")
         F.trait(.5 if pw > 500 else .3)
         F.ligne([(M, m["haut"] - 3), (pw - M, m["haut"] - 3)])
-        self._maille_plan = int(max(5, longueur_barre(
-            den, max(30, m["H"] / 14) if self.c.coupe else 80)))
+
+    def _maille(self, den, H):
+        """Pas du quadrillage, ou des altitudes d'une coupe."""
+        return int(max(5, longueur_barre(
+            den, max(30, H / 14) if self.c.coupe else 80)))
+
+    def _dessiner_vue(self, F, v, m, detail, obstacles):
+        """Le contenu d'un cadre. Rend le nombre de noms posés."""
+        if self.relief is not None:
+            self.relief.dessiner(F, v)
+        if self.c.coupe:
+            niveaux(F, v, self._maille_plan, max(7, m["corps"] * .85))
+        else:
+            quadrillage(F, v, self._maille_plan)
+        self.rendu.dessiner(F, v, detail)
+        for q in self.entrees_visibles(v):
+            x, y = v.P(q["xy"])
+            obstacles.append((x - 1.2, y - 1.2, x + 1.2, y + 1.2))
+            if not detail:
+                self.rendu.symbole(F, x, y, "entrance", q["cap"])
+        noms = self.noms if detail else [
+            e for e in self.noms if et.important(e)]
+        f = ({"A0": 1.9, "A1": 1.5, "A2": 1.2} if self.c.coupe else
+             {"A0": 1.32, "A1": 1.15}).get(proche(m["nom"]), 1.0)
+        posees, perdues = et.placer(
+            F, v, noms, et.Couverture(self.rendu, v), f, 21, obstacles,
+            .062, 2.2)
+        et.ecrire(F, posees, .7)
+        self.perdues += [("coupe" if self.c.coupe else "plan", e["t"])
+                         for e in perdues]
+        self._ecarts(F, v, 1.1, (.5,))
+        F.trait(.35)
+        F.cadre(v.ox, v.oy, v.w, v.h)
+        return len(posees)
+
+    def _dessiner_plan(self, F, m):
+        M, den = m["M"], m["den"]
+        self._dessiner_tete(F, m, self.c.coupe or "plan")
+        self._maille_plan = self._maille(den, m["H"])
         detail = den <= DETAIL
         V = [Vue(x, y, den, a, b, w, h) for x, y, a, b, w, h in
              planches.cadres(m["emprise"], den, m["n"], m["sens"], M,
@@ -437,35 +499,9 @@ class Ouvrage:
         for i, v in enumerate(V):
             self.pause()
             self.avancer(i, len(V))
-            if self.relief is not None:
-                self.relief.dessiner(F, v)
-            if self.c.coupe:
-                niveaux(F, v, self._maille_plan, max(7, m["corps"] * .85))
-            else:
-                quadrillage(F, v, self._maille_plan)
-            self.rendu.dessiner(F, v, detail)
-            obstacles = []
-            if len(V) > 1:                        # le cartouche « Partie … »
-                obstacles.append((v.ox, v.oy, v.ox + 34, v.oy + 8))
-            for q in self.entrees_visibles(v):
-                x, y = v.P(q["xy"])
-                obstacles.append((x - 1.2, y - 1.2, x + 1.2, y + 1.2))
-                if not detail:
-                    self.rendu.symbole(F, x, y, "entrance", q["cap"])
-            noms = self.noms if detail else [
-                e for e in self.noms if et.important(e)]
-            f = ({"A0": 1.9, "A1": 1.5, "A2": 1.2} if self.c.coupe else
-                 {"A0": 1.32, "A1": 1.15}).get(m["nom"], 1.0)
-            posees, perdues = et.placer(
-                F, v, noms, et.Couverture(self.rendu, v), f, 21, obstacles,
-                .062, 2.2)
-            et.ecrire(F, posees, .7)
-            poses += len(posees)
-            self.perdues += [("coupe" if self.c.coupe else "plan", e["t"])
-                             for e in perdues]
-            self._ecarts(F, v, 1.1, (.5,))
-            F.trait(.35)
-            F.cadre(v.ox, v.oy, v.w, v.h)
+            # le cartouche « Partie … »
+            poses += self._dessiner_vue(F, v, m, detail, [
+                (v.ox, v.oy, v.ox + 34, v.oy + 8)] if len(V) > 1 else [])
         if len(V) > 1:
             self._raccords(F, V, m["sens"])
         self._bas_de_plan(F, den, M, m["haut"] + m["H"] + 5, m["W"],
@@ -523,7 +559,10 @@ class Ouvrage:
     def preparer_atlas(self):
         """Échelle, planches, petites cavités, index : avant de dessiner."""
         r = self.r
-        self.PW, self.PH = FORMATS[r["atlas_format"]]
+        self.PW, self.PH = dimensions(r["atlas_format"]) or FORMATS["A4"]
+        if min(self.PW, self.PH) < 140 or self.PH < 170:
+            raise ErreurAtlas("Une page d'atlas fait au moins 140 mm de large "
+                              "et 170 mm de haut.")
         self.OX, self.OY = 12, 24
         self.W, self.H = self.PW - 24, self.PH - 71
         x0, y0, x1, y1 = self.c.emprise()
@@ -623,9 +662,10 @@ class Ouvrage:
                   for i, f in enumerate(infos)]
         lieux = {self._lieu(e) for e in self.noms if self._a_l_index(e)}
         # peu de noms : plus gros
-        self.pas_index, self.colonnes = 4.8, 3 if self.PW < 250 else 5
+        large = np.digitize(self.PW, (170, 250, 400))
+        self.pas_index, self.colonnes = 4.8, (2, 3, 5, 7)[large]
         if len(lieux) > self.colonnes * int((self.PH - 45) / self.pas_index):
-            self.pas_index, self.colonnes = 3.35, 4 if self.PW < 250 else 6
+            self.pas_index, self.colonnes = 3.35, (3, 4, 6, 9)[large]
         self.par_colonne = int((self.PH - 27 - 18) / self.pas_index)
         k = math.ceil(len(lieux) / (self.par_colonne * self.colonnes)) \
             if plusieurs and len(lieux) > 5 else 0
@@ -1062,14 +1102,17 @@ class Ouvrage:
     def _bas(self, F, y):
         """Barre d'échelle, nord et crédit, au pied d'une planche."""
         den = self.den
-        m = longueur_barre(den, 66)
+        m = longueur_barre(den, 66 if self.PW >= 200 else .27 * self.PW)
         barre(F, self.OX + 2, y, den, m)
         x = self.OX + 2 + m * 1000.0 / den
         F.ecrire("1/%d" % den, x + 6, y + 1.4, 9, gras=True)
         nord(F, x + 30, y + 7)
         t = "  ·  ".join(q for q in (self.r["titre"],
                                      self.r["credit"].strip()) if q)
-        F.ecrire(t, self.OX + 2, y + 18, 7, GRIS)
+        corps = 7.0                       # la vignette est à droite
+        while F.largeur(t, corps) > self.PW - self.OX - 62 and corps > 4:
+            corps *= .96
+        F.ecrire(t, self.OX + 2, y + 18, corps, GRIS)
 
     def _galeries(self, F, v):
         """Une vue détaillée, avec ses noms."""

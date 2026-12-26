@@ -13,11 +13,10 @@ situés à proximité du tracé.
 
 ![Coupe construite par le plugin sur une structure plissée et chevauchée](images/coupe_publiable.png)
 
-*Coupe produite par le plugin sur une scène synthétique (synclinal, chevauchement
-à vergence ouest, réseau 3D projeté). Elle est régénérée par
-`tests/figure_exemple_coupe_pub.py`, à partir d'une structure dont les épaisseurs
-et le déplacement sont connus : ce que l'on voit est bien ce que le plugin
-calcule.*
+*Coupe produite par le plugin sur une scène inventée : synclinal, chevauchement à
+vergence ouest, réseau 3D projeté. Les traits noirs sont les pendages observés ; chaque
+limite part bien de son contact. L'image est refaite par
+`tests/figure_exemple_coupe_pub.py`.*
 
 ## Notice d'utilisation
 
@@ -93,88 +92,77 @@ choisi, et à défaut prise sur le MNT.
 
 **④ Construction**
 
-Deux options, cochées par défaut :
+Trois options, cochées par défaut :
 
-- **Propager les formations sous les affleurements** : descend toute la série en
-  profondeur à partir des épaisseurs de la colonne stratigraphique. Sans elle, la
-  coupe ne montre que les contacts qui affleurent.
-- **Habiller la figure** : barre d'échelle, orientation aux deux extrémités,
-  étiquettes des formations et des failles sur le PNG et le SVG.
+- **Propager la série sous les affleurements** : dessine toute la série en profondeur. Sans
+  elle, la coupe ne montre que les contacts qui affleurent, prolongés.
+- **Passer par tous les contacts de la carte** : chaque limite passe par ses affleurements et
+  suit les pendages ; les épaisseurs varient d'un contact à l'autre. Décochée, les épaisseurs
+  sont constantes et toute la série est calée sur un seul contact
+  ([méthode](#7-la-série-sous-les-affleurements)).
+- **Habiller la figure** : barre d'échelle, orientation aux deux extrémités, étiquettes sur le
+  PNG et le SVG.
 
-Le bouton calcule tout et ouvre la seconde fenêtre.
+**Construire la coupe** calcule tout et ouvre la fenêtre de correction. **Corriger la coupe…** la
+rouvre.
 
-### La seconde fenêtre : l'interprétation
+### Corriger la coupe
 
-Quatre onglets, puis un aperçu qui se met à jour à chaque *Appliquer*.
+![On tire le bout d'un pendage : la coupe suit](images/coupe_correction.png)
 
-*Interfaces* : une ligne par contact recoupé. Le pendage et l'azimut sont
-modifiables ; la colonne **Source** dit d'où vient la valeur proposée (mesure
-structurale, plan ajusté sur le MNT, saisie, défaut), et **Pendage apparent** montre
-ce que cela donne dans le plan de la coupe — c'est cette valeur qui se voit sur le
-dessin. La colonne **Méthode** choisit entre `planaire` et `busk`. La colonne
-**Écart colonne** donne la distance verticale entre le contact observé et la limite
-que la colonne propagée place au même endroit : c'est le contrôle de cohérence de
-toute la construction. Décocher **Actif** retire une interface du dessin.
+La coupe se corrige à la souris, et se recalcule pendant le geste.
 
-*Failles* : position, pendage, azimut — avec la colonne **Source**, qui dit si
-l'orientation vient des champs de la couche, d'un plan ajusté sur la trace de la
-faille drapée sur le MNT, ou de la valeur par défaut (verticale) — puis le **type** :
+| Geste | Effet |
+| --- | --- |
+| Tirer le **bout d'un trait de pendage** | la couche s'incline ; son point d'affleurement ne bouge pas. Avec Maj, de 5 en 5° |
+| Tirer une **faille** | elle pivote autour de son affleurement |
+| Tirer une **limite** | elle passe par où vous la lâchez : c'est un point de passage, un losange violet |
+| **Double-clic** dans la coupe | pose un pendage, à incliner ensuite. Les couches s'y plient, sans contact |
+| **Clic droit** | ne pas utiliser, reprendre la valeur calculée, chevauchement, ajouter un contact observé… |
+| **Suppr** | retire ce que vous avez ajouté, met de côté le reste |
+| Ctrl+Z, Ctrl+Y | annuler, rétablir |
+| Molette, glisser dans le vide | zoom, déplacement |
 
-- `verticale` : la faille découpe les interfaces et décale le compartiment choisi
-  du **rejet** saisi, compté positivement vers le haut. Un rejet positif remonte le
-  compartiment — faille inverse, série redoublée en profondeur ; un rejet négatif
-  l'abaisse, comme une faille normale.
-- `chevauchement` : le compartiment supérieur est transporté le long du plan de
-  faille du **déplacement** saisi. Le compartiment mobile est déterminé par le
-  pendage (`automatique`), ou forcé à droite ou à gauche.
+En passant la souris sur un trait, on lit son pendage, son azimut et son origine ; ailleurs, le nom
+de la formation. Un trait **pointillé** n'a pas de pendage connu, un trait **rouge** met les couches
+les plus anciennes au-dessus : série renversée, ou pendage à corriger. Les petits traits gris sont
+les mesures structurales proches du tracé.
 
-*Colonne* : la série, du terme le plus récent (ordre 1) au plus ancien, avec son
-**épaisseur**. Les épaisseurs mesurables sur les affleurements sont déjà remplies,
-et marquées `affleurement` ; les autres sont à saisir. Une épaisseur laissée à 0
-veut dire *inconnue* : aux deux bouts de la colonne, le terme est simplement
-prolongé jusqu'au bord de la coupe ; à l'intérieur, la propagation s'arrête de part
-et d'autre, et le journal le dit. Le menu **Interface de référence** choisit le
-contact sur lequel toute la série est calée.
+**À droite**, l'objet choisi, avec ses valeurs au clavier : pendage, azimut, pendage dans la coupe ;
+rejet ou déplacement d'une faille. En dessous, **la série**, de la plus récente à la plus ancienne :
+glissez une ligne pour changer l'ordre, double-cliquez pour donner une épaisseur. « ? m » veut dire
+que rien ne donne l'épaisseur : une valeur moyenne est supposée.
 
-*Charnières* : des points de contrôle imposés à la main — un contact, une position
-`x`, une altitude `z`, un pendage apparent. C'est ce qui permet de dessiner un pli
-là où aucun affleurement ne le répète : un sondage, une galerie recoupée, ou une
-hypothèse assumée. Deux points de contrôle sur un même contact sont raccordés par un
-arc concentrique.
+**En haut**, « Carte respectée à 100 % » est la part du profil où la coupe montre la même formation
+que la carte. Moins de 100 %, cherchez pourquoi : ordre de la série, faille oubliée, pendage faux.
+Les remarques (⚠) se lisent en y laissant la souris.
 
-**Les boutons sous les onglets** agissent sur l'onglet affiché :
+**Tableaux**, en bas, ouvre les mêmes valeurs en lignes : interfaces, failles, colonne, points de
+passage. Ils servent à tout cocher ou décocher, et à **tout reprendre comme calculé**.
 
-- **Tout cocher / Tout décocher** : active ou désactive toutes les lignes. Décocher
-  tout sert à repartir d'une coupe vide et à ne rallumer que ce dont on est sûr.
-- **Réinitialiser les valeurs** : rend à l'onglet ses valeurs calculées — pendages
-  d'origine et source d'origine pour les interfaces, rejets et déplacements nuls
-  pour les failles, épaisseurs mesurées sur les affleurements pour la colonne, et
-  suppression des charnières.
-- **Ajouter une observation** : saisit un contact que la carte ne porte pas — vu en
-  galerie, recoupé par un sondage, relevé sur le terrain — avec sa position le long
-  du tracé, son altitude (libre : une observation souterraine se place à sa
-  profondeur réelle), son pendage et son azimut. Il entre ensuite dans la
-  construction comme les autres contacts : il contraint le pli, il compte dans
-  l'ordre de la série et il peut servir de référence à la propagation. Sa position
-  reste modifiable dans la table. Sur l'onglet *Charnières*, le même bouton ajoute
-  un point de contrôle.
-- **Tracer les failles** : ouvre la fenêtre de tracé décrite ci-dessous.
-- **Canevas SVG** : écrit le fichier de dessin décrit plus bas.
+Les couches QGIS sont mises à jour par le bouton, ou quand vous fermez la fenêtre.
 
-**Appliquer et redessiner** recalcule et met à jour les couches QGIS.
-**Exporter** écrit en plus les fichiers.
+### Vos corrections sont gardées
 
-### Tracer les failles une par une
+Elles sont écrites à chaque changement dans le projet QGIS (enregistrez-le) et dans
+`<nom>_interpretation.json`, à côté des sorties. À la construction suivante du même nom, elles
+reviennent, même si le tracé a un peu bougé ou si la carte a changé : chacune retrouve son contact
+sur le terrain. Celles qui n'ont plus leur place sont citées dans le journal.
 
-Quand la couche ne porte pas de pendage et que la trace de la faille est trop
-rectiligne pour qu'un plan s'y ajuste, aucune valeur n'est défendable : le plugin
-laisse la faille verticale et la marque `defaut`. Le bouton **Tracer les failles**
-ouvre une fenêtre qui les parcourt une par une : on clique **deux points** dans la
-coupe, et la pente du segment devient le pendage apparent de la faille. Seule la
-pente est retenue — le point d'affleurement, lui, est observé, et reste à
-l'abscisse où la carte le place. Le pendage apparent peut aussi être tapé
-directement. La faille en cours est en surbrillance, et sa source passe à
-`saisie`.
+### Failles : rejet ou chevauchement
+
+- **rejet vertical** : le côté choisi est décalé du rejet, compté positivement vers le haut. Positif,
+  c'est une faille inverse ; négatif, une faille normale ;
+- **chevauchement** : le compartiment supérieur est transporté le long du plan de faille.
+
+De chaque côté, ce sont les contacts observés qui placent la série. Le rejet ne sert donc que là où
+un compartiment n'a aucun contact : il reprend la série du voisin, déplacée.
+
+### Dépôts superficiels
+
+Un éboulis, une moraine ou des alluvions recouvrent la série sans en faire partie. Le plugin les
+reconnaît à leur notation (`Fz`, `Ez`, `Gy`…) ou à leur description, les dessine en couche mince et
+laisse la série passer dessous. À corriger dans l'onglet *Colonne* des tableaux.
 
 ### Ce qui sort
 
@@ -197,7 +185,7 @@ carte en fournit une.
 
 Et dans le dossier de sortie : `<nom>_canevas.svg` (le dessin à compléter, décrit
 plus bas), `<nom>_coupe.gpkg` (toutes les couches),
-`<nom>_interfaces.csv` (le tableau de la seconde fenêtre, avec le commentaire qui
+`<nom>_interfaces.csv` (le tableau des interfaces, avec le commentaire qui
 justifie chaque pendage), `<nom>_colonne.csv` (la colonne et les profondeurs
 cumulées), `<nom>_projections.csv` (ce qui a été projeté et de combien il s'écarte
 du tracé), `<nom>_coupe.png` et `<nom>_coupe.svg`.
@@ -341,9 +329,13 @@ et le MNT ne décrivent pas la même surface.
 C'est aussi pourquoi un **contact en V dans une vallée** donne un bon résultat : la
 règle des V des géologues est précisément l'expression visuelle de ce calcul.
 
-**c) Saisie.** Toute valeur modifiée dans la seconde fenêtre prend la main et sa
-source devient `saisie` — de même pour un contact ajouté par *Ajouter une
-observation*, qui n'a pas d'autre origine que ce que vous avez vu.
+**c) Saisie.** Toute valeur corrigée prend la main et sa source devient `saisie`. Quand on
+tire un trait, c'est le pendage **apparent** que l'on règle : le pendage réel en est déduit en
+gardant la direction de la couche. Si la coupe suit presque cette direction, le plan est supposé
+perpendiculaire à la coupe.
+
+Un champ nommé `direction` ou `strike` est lu comme la ligne horizontale du plan, qui plonge à
+90° à sa droite. Le journal le signale.
 
 ### 4. Du pendage réel au pendage apparent
 
@@ -366,26 +358,24 @@ contact : une coupe brisée est traitée segment par segment.
 affleurement, avec son pendage apparent, jusqu'aux bords de la coupe. C'est honnête
 et suffisant pour une série monoclinale.
 
+Ce qui suit ne sert que si « Passer par tous les contacts » est décoché.
+
 **Arcs de Busk.** Quand un même contact est recoupé **plusieurs fois dans le même
 compartiment**, c'est la signature d'un pli, et la méthode passe automatiquement à
-`busk`. Entre deux points de contrôle voisins, le centre de courbure est
-l'intersection des **normales à la stratification** en chacun des deux points :
-c'est la construction de Busk, qui suppose un pli concentrique, à épaisseur
-conservée. Quand les deux rayons diffèrent — les deux points ne sont pas
-rigoureusement sur un même cercle — le rayon varie linéairement avec l'angle, de
-sorte que la courbe passe exactement par les deux points tout en restant tangente
-aux deux pendages. Si les deux pendages sont égaux, le raccord est une droite.
+`busk` : un arc de cercle entre deux points de contrôle voisins, ce qui suppose un pli
+concentrique, à épaisseur conservée. Quand un seul cercle ne peut pas passer par les
+deux points avec les deux pendages, il en faut deux, tangents l'un à l'autre. La courbe
+passe exactement par les points et respecte les deux pendages.
 
 Au-delà du premier et du dernier point de contrôle, la courbe est prolongée par sa
 **tangente**, pas par l'arc : prolonger l'arc refermerait le pli sans aucune donnée
 pour le justifier.
 
-**Charnières imposées.** Les points de contrôle saisis dans l'onglet *Charnières*
-entrent dans cette construction au même titre qu'un affleurement, avec le pendage
-apparent donné. Un contact qui n'affleure qu'une fois mais qui porte une charnière
+**Points de passage.** Ils entrent dans cette construction au même titre qu'un affleurement, avec le pendage
+apparent donné. Un contact qui n'affleure qu'une fois mais qui porte un point de passage
 est donc tracé en arc : c'est ce qui permet de dessiner une flexure interprétée. La
 différence entre les deux est conservée : la source d'un contact reste `mesure` ou
-`mnt`, et une charnière reste un point marqué sur la figure, visible comme tel.
+`mnt`, et un point de passage reste marqué sur la figure, visible comme tel.
 
 ### 6. Failles, chevauchements et compartiments
 
@@ -403,7 +393,8 @@ droite. `fit_plane` le signale, et la faille reste alors verticale plutôt que d
 recevoir un chiffre inventé ; le journal et la colonne *Source* le disent.
 
 **Rejet vertical.** Les interfaces sont coupées à la traversée de la faille, et le
-compartiment choisi est décalé verticalement du rejet saisi. C'est le rejet qui se
+compartiment choisi est décalé verticalement du rejet saisi. Un contact observé reste
+où il a été observé : s'il est du côté qui bouge, c'est l'autre côté qui est décalé. C'est le rejet qui se
 lit sur une coupe. Pour un jeu décrochant, cette représentation n'a pas de sens — un
 décrochement déplace des blocs perpendiculairement au plan de la coupe, et le contact
 qui réapparaît de l'autre côté n'est pas le même objet.
@@ -429,17 +420,45 @@ fait **avant** toute construction d'interface, et il change deux choses :
   déplacement cumulé des failles franchies. Le journal dit, pour chaque
   compartiment, sur quel contact sa série est calée et si elle est héritée.
 
-### 7. Propagation de la colonne sous les affleurements
+### 7. La série sous les affleurements
 
 C'est ce qui sépare une coupe de travail d'une coupe dessinée jusqu'au fond.
 
 **L'ordre de la série.** Il n'est pas donné par la carte. Chaque contact le dit
-pourtant à lui seul : du côté vers lequel l'interface plonge, on monte dans la série.
-Chaque contact vote donc pour la formation qui le surmonte, et l'ordre est obtenu par
-**tri topologique** de ces votes — et non par un classement d'après le pendage moyen,
-qui s'annule dans un pli. Si les votes se contredisent (contact anormal, pendage
-faux), la relation la moins étayée est retirée pour rompre le cycle, et l'ordre
-proposé reste à vérifier dans l'onglet *Colonne*.
+pourtant à lui seul, en comparant la pente de la couche à celle du **terrain** : la
+formation qui est au-dessus est la plus récente. Le pendage seul ne suffit pas : des
+couches horizontales montrent les plus récentes en haut du versant. Chaque contact vote,
+d'autant plus fort que son pendage est sûr et que l'angle avec le sol est net, et l'ordre
+est obtenu par **tri topologique** de ces votes. S'ils se contredisent (contact anormal,
+pendage faux), la relation la moins étayée est retirée. Une série renversée, elle, ne se
+devine pas : l'ordre proposé reste à vérifier.
+
+**Passer par tous les contacts.** C'est la méthode du **champ de potentiel**
+(Lajaunie, Courrioux et Manuel, *Mathematical Geology*, 1997), dans le plan de la coupe.
+On cherche une fonction lisse T(x, z), la profondeur dans la série, telle que :
+
+- T a la même valeur en tous les affleurements d'un même contact ;
+- son gradient, de norme 1, est perpendiculaire à la couche partout où un pendage est
+  connu : contacts, mesures le long du tracé, pendages posés à la main ;
+- T reste entre les deux limites d'une formation partout où la carte la montre.
+
+Une limite est une courbe de niveau de T. L'interpolation est faite par la fonction r³
+avec une tendance linéaire : c'est la surface la moins courbée qui respecte les données.
+Un pendage saisi est respecté exactement, une mesure à très peu près, un plan ajusté sur
+le MNT avec plus de souplesse, encore plus quand il est signalé douteux. Un contact sans
+pendage connu ne donne que sa position. Le code est dans `coupe_geol_champ.py`.
+
+L'épaisseur affichée dans la série est l'écart de T entre deux limites qui affleurent dans le
+même compartiment. Elle ne sert qu'à placer les limites qui n'affleurent pas. Le premier et le
+dernier terme restent ouverts : rien ne dit où ils s'arrêtent.
+
+Sur quatre structures inventées dont la réponse est connue (synclinal et anticlinal
+concentriques, série inclinée, série horizontale), la surface est celle de la carte, et la
+formation est la bonne sur 95 à 99 % des 500 premiers mètres. Plus bas, ou loin du dernier
+contact, l'erreur grandit : c'est une extrapolation.
+
+**À épaisseurs constantes.** Si vous décochez l'option, la série est construite autrement, comme
+décrit dans la suite de cette partie.
 
 **Les épaisseurs.** Entre deux contacts qui affleurent et encadrent une formation,
 l'épaisseur vraie se mesure : ce sont deux droites parallèles, de pente égale au
@@ -469,8 +488,8 @@ Une formation n'est dessinée que là où les **deux** limites qui l'encadrent e
 Là où la construction s'interrompt, le dessin s'interrompt aussi, plutôt que de
 prolonger un terme sous un toit imaginaire.
 
-**Le contrôle.** La propagation part d'un seul contact. Tous les autres contacts
-observés deviennent donc des vérifications : la colonne *Écart colonne* donne, pour
+**Le contrôle.** La propagation part d'un seul contact, l'*interface de référence*. Tous
+les autres deviennent donc des vérifications : la colonne *Écart* des tableaux donne, pour
 chacun, la différence d'altitude entre le contact cartographié et la limite propagée.
 Un écart de quelques dizaines de mètres est le bruit normal des épaisseurs et des
 pendages ; un écart de plusieurs centaines de mètres veut dire que la série n'est pas
@@ -521,18 +540,17 @@ et le journal compte les sommets concernés.
 
 ### 10. Ce que la méthode ne sait pas faire
 
-- Un pli entièrement enfoui, sans affleurement répété ni charnière saisie, ne peut
-  pas être deviné : avec un seul point et un seul pendage, la seule construction
+- Un pli entièrement enfoui, sans affleurement répété, ni pendage, ni point de passage, ne
+  peut pas être deviné : avec un seul point et un seul pendage, la seule construction
   défendable est un plan.
 - Les surfaces axiales ne sont pas calculées, et la coupe n'est pas **équilibrée** au
   sens de la restauration structurale : rien ne vérifie que les longueurs ou les
   surfaces se conservent.
-- Le style de pli est unique : concentrique. Un pli semblable, un pli disharmonique,
-  un décollement ne sont pas construits — la limite propagée s'arrête plutôt que de
-  les simuler.
+- Le style de pli n'est pas choisi : la méthode donne la forme la plus lisse. Un pli
+  disharmonique ou un décollement se dessinent avec des points de passage.
+- Une discordance n'est pas reconnue : elle est traitée comme une limite de la série. Le journal
+  signale les formations qui manquent entre deux voisines.
 - Une faille à jeu décrochant ne peut pas être représentée fidèlement.
-- Les variations latérales d'épaisseur ne sont pas prises en compte : la colonne est
-  la même sur toute la longueur de la coupe.
 
 ## Contrôles à faire
 
@@ -543,11 +561,12 @@ et le journal compte les sommets concernés.
   laissée verticale par défaut n'est pas une faille verticale observée ;
 - lire le commentaire d'ajustement (nombre de points, RMS, avertissements) avant de
   croire un pendage estimé sur le MNT ;
-- lire la colonne *Écart colonne* : c'est le contrôle le plus parlant de la coupe,
-  puisqu'il confronte la série propagée à tous les contacts qui n'ont pas servi à la
-  caler ;
-- vérifier l'ordre proposé dans l'onglet *Colonne* avant de croire la propagation :
-  un ordre faux donne une coupe parfaitement cohérente et entièrement fausse ;
+- lire « Carte respectée » et les remarques : moins de 100 % veut dire que la série, les
+  failles ou les pendages ne peuvent pas expliquer la carte ;
+- vérifier l'ordre de la série : un ordre entièrement renversé donne une coupe cohérente et
+  fausse ;
+- comparer les épaisseurs d'un bout à l'autre : si elles varient du simple au double, un
+  pendage ou une faille est à revoir ;
 - recouper avec un sondage, une galerie ou une cavité connue : la projection des
   cavités 3D sert exactement à cela, et l'onglet Épaisseur de roche comme l'onglet
   Topo ancienne produisent des couches dans le même repère ;

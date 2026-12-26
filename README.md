@@ -35,7 +35,7 @@ Aucun n'est obligatoire. Les paquets Python s'installent par
 | [Therion](https://therion.speleo.sk) | Compiler un projet, le contrôler, imprimer l'atlas | Les outils qui n'utilisent pas Therion fonctionnent |
 | [rvt-py](https://pypi.org/project/rvt-py/) | Vue du ciel, ouverture, relief local, VAT | L'ombrage et la pente restent disponibles |
 | scipy | Lissage du VAT | VAT non lissé |
-| matplotlib | Aperçu et figure de la coupe géologique | Les couches et le SVG sont produits quand même |
+| matplotlib | Figure de la coupe géologique | Les couches et le SVG sont produits quand même |
 | [shapely](https://pypi.org/project/shapely/) 2 | Galeries fermées dans le dessin repris de TopoCalc'R | Méthode plus simple, dessin à reprendre davantage |
 
 ## Les outils
@@ -58,7 +58,7 @@ d'utilisation, puis la méthode de calcul.
 | --- | --- |
 | [Therion dans QGIS](docs/Therion.md) | Crée un projet depuis un `.th`, règle le [thconfig](docs/Options_thconfig.md), compile, explique les erreurs et charge le résultat |
 | [Contrôler un projet](docs/Controle.md) | Cherche les erreurs de saisie, les fautes probables dans les mauvaises boucles, les jonctions douteuses et les dessins incomplets |
-| [Atlas PDF](docs/Atlas.md) | Imprime le plan d'ensemble et la coupe, de A4 à A0, et un atlas à feuilleter avec index et renvois cliquables |
+| [Atlas PDF](docs/Atlas.md) | Imprime le plan et la coupe, séparés ou sur une même feuille, de A5 à A0 ou à vos mesures, et un atlas à feuilleter avec index et renvois cliquables |
 | [Réunir ou compléter](docs/Reseau.md) | Fait un seul réseau de plusieurs relevés, ou ajoute à un projet Therion les visées d'un relevé plus récent |
 | [Coupe de cavité](docs/Coupe_speleo.md) | Trace la coupe développée ou projetée, avec le profil du terrain au-dessus |
 | [Épaisseur de roche](docs/Epaisseur_roche.md) | Calcule la distance verticale entre la cavité et la surface |
@@ -72,7 +72,7 @@ Vérifiez ce qu'ils donnent.
 | --- | --- |
 | [Prospection sur MNT](docs/Prospection.md) | Repère et classe les cuvettes, avec leur bassin d'alimentation |
 | [Prospection sur LiDAR](docs/Prospection_nuage.md) | Cherche dans le nuage de points les ouvertures plus petites que la maille du MNT |
-| [Coupe géologique](docs/Coupe_geologique.md) | Construit une coupe le long d'un tracé : contacts orientés, plis, failles, cavités projetées |
+| [Coupe géologique](docs/Coupe_geologique.md) | Construit une coupe le long d'un tracé : contacts orientés, plis, failles, cavités projetées ; elle se corrige à la souris |
 
 ## En images
 

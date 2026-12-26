@@ -28,8 +28,8 @@ gdal.UseExceptions()
 QtCore.QSettings().remove("SpeleoTools")
 from SpeleoTools import speleo_tools as st                    # noqa: E402
 from SpeleoTools import therion_core as tc                    # noqa: E402
-from SpeleoTools.atlas import etiquettes, lecture, pages      # noqa: E402
-from SpeleoTools.atlas import planches, relief, rendu         # noqa: E402
+from SpeleoTools.atlas import double, etiquettes, lecture, pages      # noqa: E402
+from SpeleoTools.atlas import papier, planches, relief, rendu  # noqa: E402
 import cavite_atlas as ca                                     # noqa: E402
 
 boites = []
@@ -107,6 +107,71 @@ e = k.emprise()
 assert abs(e[1] - (c.zmin - 1)) < .5 and abs(e[3] - (c.zmax + 1.5)) < .5, e
 r = pages.Ouvrage(k, dict(pages.DEFAUTS)).plan(os.path.join(W, "coupe.pdf"))
 assert r["bandes"] == 1
+
+# ── plan et coupe sur la même feuille ───────────────────────────────────
+reglages = dict(pages.DEFAUTS, auteurs=c.auteurs)
+o, ko = (pages.Ouvrage(q, reglages) for q in (c, k))
+avant_genres = dict(o.rendu.presents)
+D = double.plan_et_coupe(o, ko, os.path.join(W, "double.pdf"))
+assert D["format"] == "A3" and n_pages(os.path.join(W, "double.pdf")) == 1
+assert D["echelle"] in double.ECHELLES and D["etiquettes"] > 5
+# la légende commune ne reste pas dans le plan seul
+assert dict(o.rendu.presents) == avant_genres and not o.avec_coupe
+for (P, C) in (((100, 30), (120, 40)), ((40, 40), (40, 200)),
+               ((300, 90), (60, 60)), ((5, 5), (5, 5))):
+    for L, H in ((396, 200), (273, 320)):
+        den, cote = double.partager(P, C, L, H, 6)
+        for (x, y, w, h), (u, v) in zip(double.cadres(
+                P, C, den, cote, 12, 30, L, H, 6), (P, C)):
+            # chacun tient dans son cadre, et le cadre sur la feuille
+            assert u * 1000 / den <= w + 1e-6 and v * 1000 / den <= h + 1e-6
+            assert x >= 12 and x + w <= 12 + L + 1e-6
+            assert y >= 36 and y + h <= 30 + H + 1e-6
+try:
+    double.plan_et_coupe(pages.Ouvrage(
+        c, dict(reglages, double_echelle=100)), ko, os.path.join(W, "non.pdf"))
+    raise SystemExit("le 1/100 ne devrait pas tenir")
+except lecture.ErreurAtlas as e:
+    assert "Cela tient au 1/" in str(e)
+assert not os.path.exists(os.path.join(W, "non.pdf"))
+print("ok  plan et coupe ensemble : %s au 1/%d" % (D["format"], D["echelle"]))
+
+# ── une feuille à ses mesures ───────────────────────────────────────────
+def boite(f):
+    """Largeur et hauteur de la première page, en millimètres."""
+    q = re.search(rb"/MediaBox\s*\[\s*([^\]]+)\]", lire(f))[1].split()
+    return [round(float(x) * papier.PT) for x in q[2:4]]
+
+
+assert papier.dimensions("700x500") == (700, 500)
+assert [papier.dimensions(q) for q in (
+    "auto", "", None, "50x700", "700x9000", "7x5", "A7")] == [None] * 7
+assert papier.libelle("700x500") == "700 × 500 mm"
+assert papier.proche("300x415") == "A3" and papier.proche("914x3000") == "A0"
+f = os.path.join(W, "taille.pdf")
+for taille in ("700x500", "500x700", "914x2000", "150x215", "A5"):
+    t = dict(reglages, plan_format=taille, coupe_format=taille,
+             double_format=taille)
+    voulu = papier.dimensions(taille)
+    for q in (pages.Ouvrage(c, t).plan(f), pages.Ouvrage(k, t).plan(f),
+              double.plan_et_coupe(pages.Ouvrage(c, t), pages.Ouvrage(k, t),
+                                   f)):
+        assert q["format"] == taille
+        assert boite(f) == list(voulu) or taille == "A5" and \
+            boite(f) == list(voulu)[::-1], (taille, boite(f))
+for taille in ("A5", "297x210", "A2"):
+    q = pages.Ouvrage(c, dict(reglages, atlas_format=taille,
+                              garder=False)).atlas(f)
+    assert boite(f) == list(papier.dimensions(taille)) and q["planches"]
+try:
+    pages.Ouvrage(c, dict(reglages, atlas_format="300x145")).atlas(f)
+    raise SystemExit("page d'atlas trop basse acceptée")
+except lecture.ErreurAtlas as e:
+    assert "170 mm" in str(e)
+# une cavité qui tient d'un bloc n'est pas coupée en deux
+petite = pages.Ouvrage(c, dict(reglages, plan_format="5000x5000"))
+assert petite.plan(f)["bandes"] == 1
+print("ok  feuilles à ses mesures, du A5 au traceur")
 
 # deux tiers des dessins en coupe projetée : c'est elle qu'on imprime
 E = os.path.join(W, "projetée")
@@ -204,7 +269,22 @@ assert w.comboAtMnt.currentText() == "MNT essai"      # il couvre la cavité
 w.editAtTitre.setText("Réseau d'essai")
 w.editAtLieu.setText("Nulle part")
 w.comboAtAtlasEchelle.setCurrentIndex(w.comboAtAtlasEchelle.findData(500))
+assert not w.comboAtCoupeQuoi.isEnabled()
+w.chkAtDouble.setChecked(True)
+assert w.comboAtCoupeQuoi.isEnabled()
+assert w.comboAtDoubleFormat.currentText() == "A3"
 w.chkAtCoupe.setChecked(True)
+# une taille à soi, puis on renonce à une autre
+combo, demande = w.comboAtDoubleFormat, []
+w._at_demander_taille = lambda depart: demande.append(depart) or "600x400"
+combo.setCurrentIndex(combo.count() - 1)
+combo.activated.emit(combo.count() - 1)
+assert demande == [(297, 420)] and combo.currentText() == "600 × 400 mm"
+w._at_demander_taille = lambda depart: demande.append(depart)
+combo.setCurrentIndex(combo.count() - 1)
+combo.activated.emit(combo.count() - 1)
+assert demande[1] == (600, 400) and combo.currentData() == "600x400"
+del w._at_demander_taille
 w.editAtNote.setText("Une note.")
 w.editAtEcarts.setPlainText("20@Merle ; 18@Pinson ; écart à revoir\n")
 w._at_creer()
@@ -217,6 +297,12 @@ assert n_pages(R["plan"]["fichier"]) == 1
 assert n_pages(R["atlas"]["fichier"]) == R["atlas"]["pages"]
 assert os.path.isfile(R["coupe"]["fichier"])
 assert not w.btnAtVoirCoupe.isHidden()
+assert os.path.basename(R["double"]["fichier"]) == \
+    "Reseau_d_essai_plan_coupe_600x400.pdf"
+assert n_pages(R["double"]["fichier"]) == 1
+assert not w.btnAtVoirDouble.isHidden()
+assert "Plan et coupe au 1/" in w.labAtSuite.text()
+assert "600 × 400 mm" in w.labAtSuite.text()
 assert not w.grpAtSuite.isHidden() and not w.chkAtGarder.isHidden()
 print("ok  plan %s au 1/%d, atlas de %d pages" % (
     R["plan"]["format"], R["plan"]["echelle"], R["atlas"]["pages"]))
@@ -242,6 +328,9 @@ assert w2.comboAtAtlasEchelle.currentData() == 500
 assert w2.editAtEcarts.toPlainText().startswith("20@Merle")
 w2.chkAtPlan.setChecked(False)
 w2.chkAtCoupe.setChecked(False)
+assert w2.chkAtDouble.isChecked()
+assert w2.comboAtDoubleFormat.currentText() == "600 × 400 mm"
+w2.chkAtDouble.setChecked(False)
 w2._at_creer()
 attendre(lambda: w2._at_travail is None)
 neufs = pages.lire_reglages(R["dossier"])["planches"]["coins"]

@@ -11,8 +11,9 @@ from qgis.core import QgsCoordinateReferenceSystem, QgsProject, \
     QgsCoordinateTransform, QgsRectangle
 
 from . import therion_core as tc
-from .atlas import lecture, pages
-from .atlas.papier import FORMATS, police_conseillee
+from .atlas import double, lecture, pages
+from .atlas.papier import COTE_MAX, COTE_MIN, FORMATS, dimensions, libelle, \
+    police_conseillee
 from .atlas.relief import Relief
 from .controle.modele import Projet
 from .controle_tab import lire_ecarts, situer_ecarts
@@ -22,6 +23,7 @@ from .reseau_tab import _aide, _bouton, _groupe, _texte
 COULEURS = (("par réseau ou par cavité", "reseau"),
             ("selon l'altitude", "altitude"), ("une seule", "unie"))
 AUTO = "Automatique"
+PERSO = "Personnalisée…"
 
 
 class _Impression(QtCore.QThread):
@@ -86,7 +88,7 @@ class _Impression(QtCore.QThread):
         R.update(dossier=sorties, perdues=o.perdues)
         if r["plan"]:
             R["plan"] = self._feuille(o, base + "_plan")
-        if r["coupe"]:
+        if r["coupe"] or r["double"]:
             p = lecture.exporter_coupe(self.config, self.executable,
                                        self.dire.emit,
                                        voulue=r.get("coupe_projection") or "")
@@ -94,12 +96,18 @@ class _Impression(QtCore.QThread):
                 k = pages.Ouvrage(lecture.lire_coupe(d, self.config, c, p), r,
                                   None, self.dire.emit, self.avance.emit,
                                   lambda: self.stop)
-                R["coupe"] = self._feuille(k, base + "_coupe")
-                R["coupe"]["quoi"] = k.c.coupe
+                if r["coupe"]:
+                    R["coupe"] = self._feuille(k, base + "_coupe")
+                    R["coupe"]["quoi"] = k.c.coupe
+                if r["double"]:
+                    b = base + "_plan_coupe"
+                    R["double"] = q = double.plan_et_coupe(o, k, b + ".pdf")
+                    q["fichier"] = _renommer(b + ".pdf", "%s_%s.pdf" % (
+                        b, q["format"]))
                 o.perdues += k.perdues
             else:
-                self.dire.emit("⚠ Ce projet n'a aucun dessin en coupe : pas "
-                               "de coupe.")
+                self.dire.emit("⚠ Ce projet n'a aucun dessin en coupe : elle "
+                               "n'est pas imprimée.")
         if r["atlas"]:
             f = "%s_atlas_%s.pdf" % (base, r["atlas_format"])
             R["atlas"] = o.atlas(f)
@@ -167,25 +175,45 @@ class AtlasMixin:
         q = QtWidgets.QGridLayout(g)
         self.chkAtPlan = QtWidgets.QCheckBox("Plan d'ensemble")
         self.chkAtCoupe = QtWidgets.QCheckBox("Coupe")
+        self.chkAtDouble = QtWidgets.QCheckBox("Plan et coupe ensemble")
+        self.chkAtDouble.setToolTip(
+            "Les deux dessins sur une seule feuille, à la même échelle.")
         self.chkAtAtlas = QtWidgets.QCheckBox("Atlas à feuilleter")
         self.comboAtPlanFormat = QtWidgets.QComboBox()
         self.comboAtCoupeFormat = QtWidgets.QComboBox()
-        for combo in (self.comboAtPlanFormat, self.comboAtCoupeFormat):
+        self.comboAtDoubleFormat = QtWidgets.QComboBox()
+        for combo in (self.comboAtPlanFormat, self.comboAtCoupeFormat,
+                      self.comboAtDoubleFormat):
             combo.addItem(AUTO, "auto")
         self.comboAtAtlasFormat = QtWidgets.QComboBox()
         for nom in FORMATS:
             self.comboAtPlanFormat.addItem(nom, nom)
             self.comboAtCoupeFormat.addItem(nom, nom)
-            if nom in ("A4", "A3"):
+            self.comboAtDoubleFormat.addItem(nom, nom)
+            if nom not in ("A1", "A0"):
                 self.comboAtAtlasFormat.addItem(nom, nom)
+        self._at_formats = (self.comboAtPlanFormat, self.comboAtCoupeFormat,
+                            self.comboAtDoubleFormat, self.comboAtAtlasFormat)
+        self.comboAtDoubleFormat.setCurrentIndex(
+            self.comboAtDoubleFormat.findData("A3"))
+        self.comboAtAtlasFormat.setCurrentIndex(
+            self.comboAtAtlasFormat.findData("A4"))
+        for combo in self._at_formats:
+            combo.addItem(PERSO, PERSO)
+            combo.setProperty("avant", combo.currentData())
+            combo.activated.connect(
+                lambda *_, c=combo: self._at_format_choisi(c))
         self.comboAtPlanEchelle = QtWidgets.QComboBox()
         self.comboAtCoupeEchelle = QtWidgets.QComboBox()
+        self.comboAtDoubleEchelle = QtWidgets.QComboBox()
         self.comboAtAtlasEchelle = QtWidgets.QComboBox()
-        for combo, limites in ((self.comboAtPlanEchelle, (100, 25000)),
-                               (self.comboAtCoupeEchelle, (100, 25000)),
-                               (self.comboAtAtlasEchelle, (100, 2500))):
+        for combo, limites, echelles in (
+                (self.comboAtPlanEchelle, (100, 25000), pages.ECHELLES),
+                (self.comboAtCoupeEchelle, (100, 25000), pages.ECHELLES),
+                (self.comboAtDoubleEchelle, (100, 25000), double.ECHELLES),
+                (self.comboAtAtlasEchelle, (100, 2500), pages.ECHELLES)):
             combo.addItem(AUTO, 0)
-            for e in pages.ECHELLES:
+            for e in echelles:
                 if limites[0] <= e <= limites[1]:
                     combo.addItem("1/%d" % e, e)
         for i, (case, f, e) in enumerate((
@@ -193,9 +221,11 @@ class AtlasMixin:
                  self.comboAtPlanEchelle),
                 (self.chkAtCoupe, self.comboAtCoupeFormat,
                  self.comboAtCoupeEchelle),
+                (self.chkAtDouble, self.comboAtDoubleFormat,
+                 self.comboAtDoubleEchelle),
                 (self.chkAtAtlas, self.comboAtAtlasFormat,
                  self.comboAtAtlasEchelle))):
-            case.setChecked(case is not self.chkAtCoupe)
+            case.setChecked(case in (self.chkAtPlan, self.chkAtAtlas))
             for w in (f, e):
                 w.setEnabled(case.isChecked())
             q.addWidget(case, i, 0)
@@ -210,7 +240,9 @@ class AtlasMixin:
         self.comboAtCoupeQuoi.addItem(AUTO, "")
         self.comboAtCoupeQuoi.setToolTip(
             "Automatique : celle qui a le plus de dessins.")
-        self.chkAtCoupe.toggled.connect(self.comboAtCoupeQuoi.setEnabled)
+        for case in (self.chkAtCoupe, self.chkAtDouble):
+            case.toggled.connect(lambda *_: self.comboAtCoupeQuoi.setEnabled(
+                self.chkAtCoupe.isChecked() or self.chkAtDouble.isChecked()))
         self.comboAtCoupeQuoi.setEnabled(False)
         self.comboAtCoupeQuoi.hide()
         q.addWidget(self.comboAtCoupeQuoi, 1, 5)
@@ -221,7 +253,7 @@ class AtlasMixin:
             "Les nouvelles galeries vont sur des planches ajoutées à la fin. "
             "Décochez pour tout ranger et numéroter à neuf.")
         self.chkAtGarder.setChecked(True)
-        q.addWidget(self.chkAtGarder, 3, 0, 1, 7)
+        q.addWidget(self.chkAtGarder, 4, 0, 1, 7)
         v.addWidget(g)
 
         g = QtWidgets.QGroupBox("Les textes")
@@ -283,11 +315,14 @@ class AtlasMixin:
         self.btnAtVoirCoupe = _bouton(
             "Ouvrir la coupe", lambda: self._rs_montrer(
                 self._at_resultat["coupe"]["fichier"]))
+        self.btnAtVoirDouble = _bouton(
+            "Ouvrir plan et coupe", lambda: self._rs_montrer(
+                self._at_resultat["double"]["fichier"]))
         self.btnAtVoirAtlas = _bouton(
             "Ouvrir l'atlas", lambda: self._rs_montrer(
                 self._at_resultat["atlas"]["fichier"]))
         for b in (self.btnAtVoirPlan, self.btnAtVoirCoupe,
-                  self.btnAtVoirAtlas, _bouton(
+                  self.btnAtVoirDouble, self.btnAtVoirAtlas, _bouton(
                 "Ouvrir le dossier", lambda: self._rs_montrer(
                     self._at_resultat["dossier"]))):
             h.addWidget(b)
@@ -346,11 +381,13 @@ class AtlasMixin:
         self.editAtAuteurs.setPlainText(r["auteurs"])
         self.editAtNote.setText(r["note"])
         self.editAtEcarts.setPlainText(r["ecarts"])
-        for combo, k in ((self.comboAtPlanFormat, "plan_format"),
-                         (self.comboAtPlanEchelle, "plan_echelle"),
-                         (self.comboAtCoupeFormat, "coupe_format"),
+        for combo, k in zip(self._at_formats, (
+                "plan_format", "coupe_format", "double_format",
+                "atlas_format")):
+            self._at_format(combo, r[k])
+        for combo, k in ((self.comboAtPlanEchelle, "plan_echelle"),
                          (self.comboAtCoupeEchelle, "coupe_echelle"),
-                         (self.comboAtAtlasFormat, "atlas_format"),
+                         (self.comboAtDoubleEchelle, "double_echelle"),
                          (self.comboAtAtlasEchelle, "atlas_echelle"),
                          (self.comboAtCouleurs, "couleurs")):
             combo.setCurrentIndex(max(0, combo.findData(r[k])))
@@ -362,6 +399,7 @@ class AtlasMixin:
             self.comboAtCoupeQuoi.show()
         for case, k in ((self.chkAtPlan, "plan"), (self.chkAtAtlas, "atlas"),
                         (self.chkAtCoupe, "coupe"),
+                        (self.chkAtDouble, "double"),
                         (self.chkAtGarder, "garder")):
             case.setChecked(bool(r[k]))
         if r["police"]:
@@ -371,6 +409,49 @@ class AtlasMixin:
             "Réglages du dernier atlas repris. « Lire » vérifie les chiffres."
             if connus else "« Lire » remplit le titre et les auteurs depuis "
             "le projet.")
+
+    # ── la taille de la feuille ─────────────────────────────────────
+    @staticmethod
+    def _at_format(combo, nom):
+        """Choisit un format ; une taille à soi entre dans la liste."""
+        i = combo.findData(nom)
+        if i < 0 and dimensions(nom):
+            i = combo.count() - 1              # « Personnalisée… » reste au bout
+            combo.insertItem(i, libelle(nom), nom)
+        combo.setCurrentIndex(max(0, i))
+        combo.setProperty("avant", combo.currentData())
+
+    def _at_format_choisi(self, combo):
+        avant = combo.property("avant")
+        if combo.currentData() != PERSO:
+            combo.setProperty("avant", combo.currentData())
+            return
+        nom = self._at_demander_taille(dimensions(avant) or FORMATS["A3"])
+        self._at_format(combo, nom or avant)
+
+    def _at_demander_taille(self, depart):
+        """« 700x500 », ou None si l'on renonce."""
+        d = QtWidgets.QDialog(self)
+        d.setWindowTitle("Taille de la feuille")
+        f = QtWidgets.QFormLayout(d)
+        cases = []
+        for texte, v in zip(("Largeur :", "Hauteur :"), depart):
+            s = QtWidgets.QSpinBox()
+            s.setRange(COTE_MIN, COTE_MAX)
+            s.setSuffix(" mm")
+            s.setValue(v)
+            f.addRow(texte, s)
+            cases.append(s)
+        f.addRow(_aide("La feuille sort dans ce sens, sans être tournée. Pour "
+                       "un traceur, mettez la largeur du rouleau."))
+        B = QtWidgets.QDialogButtonBox.StandardButton
+        b = QtWidgets.QDialogButtonBox(B.Ok | B.Cancel)
+        b.accepted.connect(d.accept)
+        b.rejected.connect(d.reject)
+        f.addRow(b)
+        if d.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return None
+        return "%dx%d" % tuple(s.value() for s in cases)
 
     def _at_police(self, nom):
         i = self.comboAtPolice.findText(nom)
@@ -520,6 +601,9 @@ class AtlasMixin:
             coupe_projection=self.comboAtCoupeQuoi.currentData() or "",
             coupe_format=self.comboAtCoupeFormat.currentData(),
             coupe_echelle=self.comboAtCoupeEchelle.currentData(),
+            double=self.chkAtDouble.isChecked(),
+            double_format=self.comboAtDoubleFormat.currentData(),
+            double_echelle=self.comboAtDoubleEchelle.currentData(),
             atlas=self.chkAtAtlas.isChecked(),
             atlas_format=self.comboAtAtlasFormat.currentData(),
             atlas_echelle=self.comboAtAtlasEchelle.currentData(),
@@ -533,7 +617,7 @@ class AtlasMixin:
             return
         self._at_projet_change()
         r = self._at_reglages()
-        if not r["plan"] and not r["atlas"] and not r["coupe"]:
+        if not any(r[q] for q in ("plan", "coupe", "double", "atlas")):
             QtWidgets.QMessageBox.warning(
                 self, "Atlas PDF", "Cochez le plan, la coupe ou l'atlas.")
             return
@@ -547,11 +631,18 @@ class AtlasMixin:
         L = []
         if "plan" in R:
             L.append("Plan au 1/%d sur une feuille %s." % (
-                R["plan"]["echelle"], R["plan"]["format"]))
+                R["plan"]["echelle"], libelle(R["plan"]["format"])))
         if "coupe" in R:
             L.append("%s au 1/%d sur une feuille %s." % (
-                R["coupe"]["quoi"].capitalize(), R["coupe"]["echelle"], R["coupe"]["format"]))
-        elif self.chkAtCoupe.isChecked():
+                R["coupe"]["quoi"].capitalize(), R["coupe"]["echelle"],
+                libelle(R["coupe"]["format"])))
+        if "double" in R:
+            q = R["double"]
+            L.append("Plan et coupe au 1/%d sur une feuille %s, %s." % (
+                q["echelle"], libelle(q["format"]),
+                "en largeur" if q["paysage"] else "en hauteur"))
+        if not {"coupe", "double"} & set(R) and (
+                self.chkAtCoupe.isChecked() or self.chkAtDouble.isChecked()):
             L.append("Pas de coupe : aucun dessin en coupe.")
         if "atlas" in R:
             q = R["atlas"]
@@ -571,6 +662,7 @@ class AtlasMixin:
         self.labAtSuite.setText(" ".join(L))
         self.btnAtVoirPlan.setVisible("plan" in R)
         self.btnAtVoirCoupe.setVisible("coupe" in R)
+        self.btnAtVoirDouble.setVisible("double" in R)
         self.btnAtVoirAtlas.setVisible("atlas" in R)
         self._rs_devoiler(self.grpAtSuite)
         self.textLogAtlas.append("Terminé, dans %s." % R["dossier"])

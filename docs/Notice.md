@@ -65,7 +65,7 @@ optionnels et s'installent par `Extensions → SpeleoTools → Vérifier les dé
 | [Therion](https://therion.speleo.sk) | onglet Therion | les autres onglets fonctionnent |
 | rvt-py | SVF, ouverture, SLRM, VAT | ombrage et pente restent calculés par GDAL |
 | scipy | lissage du VAT | VAT non lissé |
-| matplotlib | aperçu et figure de la coupe géologique | couches, SVG et GPKG produits quand même |
+| matplotlib | figure de la coupe géologique | couches, SVG et GPKG produits quand même |
 | shapely 2 | galeries fermées dans le dessin converti de TopoCalc'R | méthode plus simple, à reprendre davantage |
 
 L'installation se fait dans l'interpréteur Python de QGIS
@@ -136,7 +136,10 @@ La notice renvoie aux fonctions réelles ; le code est lisible et commenté.
 | `karst_core.py` | calculs de la prospection karstique (sans QGIS, donc testables seuls) |
 | `karst_prospection.py` | prospection karstique : lecture du MNT, écriture des couches |
 | `coupe_geol_core.py` | calculs de la coupe géologique (sans QGIS, donc testables seuls) |
-| `coupe_geol_tab.py` | onglet coupe géologique : tracé, contacts, seconde fenêtre |
+| `coupe_geol_champ.py`, `coupe_geol_serie.py` | la série qui passe par tous les contacts : le calcul, puis les polygones |
+| `coupe_geol_etat.py` | corrections gardées, annuler et rétablir |
+| `coupe_geol_vue.py` | la coupe que l'on corrige à la souris |
+| `coupe_geol_tab.py` | onglet coupe géologique : tracé, contacts, fenêtre de correction |
 | `topo_ancienne_core.py` | calculs de la topo ancienne (sans QGIS, donc testables seuls) |
 | `topo_ancienne_tab.py` | onglet topo ancienne : clics, couches, sorties |
 | `speleo_provider.py` | algorithmes de la boîte à outils Processing |

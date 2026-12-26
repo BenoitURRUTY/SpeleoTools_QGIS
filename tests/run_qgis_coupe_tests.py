@@ -114,6 +114,9 @@ feat_trace = next(trace.getFeatures())
 
 # ── dialogue ──────────────────────────────────────────────────────────
 dlg = SpeleoToolsDialog(None, iface=iface)
+# ces essais portent sur la construction à épaisseurs constantes ; l'autre est
+# dans run_qgis_coupe_edition_tests.py
+dlg.chkCgContacts.setChecked(False)
 onglets = [dlg.tabWidget.tabText(i) for i in range(dlg.tabWidget.count())]
 assert "Coupe géologique" in onglets, onglets
 print("Onglets :", onglets)
@@ -240,6 +243,15 @@ courbe = [p for m in it["courbe"] for p in m]
 pente = ((courbe[-1][1] - courbe[0][1]) / (courbe[-1][0] - courbe[0][0]))
 assert pente > 1.0, pente                        # l'interface monte vers l'est
 print("✔ correction manuelle prise en compte (pente %.2f)" % pente)
+
+# la correction revient à la construction suivante, jusqu'à ce qu'on l'annule
+dlg._cg_construire()
+assert abs(dlg._cg_modele["interfaces"][0]["pendage"] - 60.0) < 1e-6
+dlg._cg_dialog.onglets.setCurrentIndex(0)
+dlg._cg_dialog.reinitialiser()
+dlg._cg_construire()
+assert dlg._cg_modele["interfaces"][0]["source"] == "mnt"
+print("✔ correction reprise, puis abandonnée")
 
 # ── faille : découpe et rejet ─────────────────────────────────────────
 failles = QgsVectorLayer("LineString?crs=EPSG:2154&field=nom:string&field=pendage:double"

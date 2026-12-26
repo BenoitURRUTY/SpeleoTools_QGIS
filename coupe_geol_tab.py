@@ -25,6 +25,11 @@ import os
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.PyQt.QtCore import Qt
 
+try:
+    from qgis.PyQt.QtGui import QShortcut              # Qt 6
+except ImportError:
+    from qgis.PyQt.QtWidgets import QShortcut          # Qt 5
+
 from qgis.core import (
     Qgis, QgsCategorizedSymbolRenderer, QgsCoordinateTransform, QgsFeature,
     QgsFeatureRequest, QgsFillSymbol, QgsGeometry, QgsLineSymbol,
@@ -35,7 +40,10 @@ from qgis.core import (
 from qgis.gui import QgsMapToolEmitPoint, QgsRubberBand
 
 from . import coupe_geol_core as cg
+from . import coupe_geol_etat as ce
+from . import coupe_geol_serie as cs
 from . import speleo_utils as su
+from .coupe_geol_vue import VueCoupe
 from .speleo_compat import TYPE_DOUBLE, TYPE_INT, TYPE_STRING, field as _field
 
 PROP = "speleotools/cg_"
@@ -124,163 +132,609 @@ class LinePickerTool(QgsMapToolEmitPoint):
 # ═══════════════════════════════════════════════════════════════════════
 
 class EditeurInterfaces(QtWidgets.QDialog):
-    """Interfaces, failles, colonne stratigraphique et charnières imposées,
-    avec aperçu et application."""
+    """La coupe se corrige à la souris, dans le panneau de droite ou dans les
+    tableaux ; elle est recalculée à chaque fois."""
 
     COLS = ["Contact", "X (m)", "Z (m)", "Pendage °", "Azimut °",
-            "Pendage apparent °", "Méthode", "Source", "Écart colonne (m)", "Actif"]
+            "Pendage apparent °", "Méthode", "Source", "Écart (m)", "Actif"]
     COLS_F = ["Faille", "X (m)", "Pendage °", "Azimut °", "Type", "Rejet (m)",
               "Déplacement (m)", "Compartiment mobile", "Actif", "Source"]
-    COLS_C = ["Ordre", "Formation", "Épaisseur (m)", "Origine", "Description"]
+    COLS_C = ["Ordre", "Formation", "Épaisseur (m)", "Origine", "Description",
+              "Dépôt superficiel"]
     COLS_H = ["Contact", "X (m)", "Z (m)", "Pendage apparent °", "Actif"]
 
     TYPES_F = ["verticale", "chevauchement"]
+    AIDE = ("<b>Tirez</b> le bout d'un trait de pendage pour l'incliner, une "
+            "faille pour la coucher, une limite pour la faire passer ailleurs. "
+            "<b>Double-clic</b> : poser un pendage. <b>Clic droit</b> : le "
+            "reste. Molette : zoom. Maj : de 5 en 5°.")
 
-    def __init__(self, modele, on_apply, parent=None, on_canevas=None):
+    def __init__(self, modele, on_apply, parent=None, on_canevas=None,
+                 on_calcul=None, on_garder=None):
         super().__init__(parent)
         self.modele = modele
-        self.on_apply = on_apply
-        self.on_canevas = on_canevas
+        self.on_apply, self.on_canevas = on_apply, on_canevas
+        self.on_calcul = on_calcul or (lambda m: [])
+        self.on_garder = on_garder or (lambda m: None)
+        self.pile, self.refaits = [], []
+        self._remplit, self._a_reporter, self._dernier = False, False, None
         self.setWindowTitle("Coupe géologique — interprétation")
-        self.resize(1060, 700)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        self.resize(1180, 760)
 
-        info = QtWidgets.QLabel(
-            "<b>Interfaces</b> : un contact recoupé par le tracé par ligne ; pendage "
-            "et azimut viennent d'une mesure structurale ou d'un plan ajusté sur le "
-            "contact drapé sur le MNT, corrigez-les librement. "
-            "<b>Failles</b> : rejet vertical, ou déplacement le long du plan pour un "
-            "chevauchement — qui transporte son compartiment supérieur et redouble la "
-            "série. <b>Colonne</b> : épaisseurs des formations, qui descendent la série "
-            "sous les affleurements à partir d'une interface de référence. "
-            "<b>Charnières</b> : points de contrôle imposés (x, z, pendage apparent) "
-            "pour dessiner un pli là où aucun affleurement ne le répète.")
-        info.setWordWrap(True)
-        info.setStyleSheet("QLabel { background:#e8f4fd; border:1px solid #aad4f0;"
-                           " border-radius:4px; padding:6px; color:#1a4a6b; }")
+        self._faire_barre()
+        self.apercu = VueCoupe(self)
+        self.apercu.commence.connect(self._avant)
+        self.apercu.bouge.connect(self._bientot)
+        self.apercu.fini.connect(self._change)
+        self.apercu.choisi.connect(self._montrer_choix)
+        self.apercu.menu.connect(self._menu)
+        self.apercu.ajoute.connect(self.poser_pendage)
+        self._faire_tables()
+        self._faire_panneau()
 
+        aide = QtWidgets.QLabel(self.AIDE)
+        aide.setWordWrap(True)
+        gauche = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(gauche)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.apercu, 1)
+        v.addWidget(aide)
+        v.addWidget(self.lienTables)
+        self.split = QtWidgets.QSplitter(Qt.Orientation.Vertical)
+        self.split.addWidget(gauche)
+        self.split.addWidget(self.bas)
+        self.split.setStretchFactor(0, 1)
+        self.bas.hide()
+        large = QtWidgets.QSplitter(Qt.Orientation.Horizontal)
+        large.addWidget(self.split)
+        large.addWidget(self.panneau)
+        large.setStretchFactor(0, 1)
+        large.setSizes([880, 280])
+
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addLayout(self.barre)
+        lay.addWidget(large, 1)
+
+        # le calcul suit le geste, sans jamais prendre de retard sur lui
+        self._minuterie = QtCore.QTimer(self)
+        self._minuterie.setSingleShot(True)
+        self._minuterie.setInterval(15)
+        self._minuterie.timeout.connect(self._en_direct)
+        self._relire = QtCore.QTimer(self)
+        self._relire.setSingleShot(True)
+        self._relire.timeout.connect(self._table_changee)
+
+        S = QtGui.QKeySequence
+        for touche, f in ((S.StandardKey.Undo, self.annuler),
+                          (S.StandardKey.Redo, self.retablir),
+                          (S("Ctrl+Y"), self.retablir),
+                          (S.StandardKey.Delete, self.supprimer)):
+            QShortcut(S(touche), self.apercu, f)
+        self.remplir()
+        self.apercu.dessiner(self.modele)
+        self._montrer_choix()
+        self._montrer_etat([])
+
+    # ── la fenêtre ──────────────────────────────────────────────────
+    def _faire_barre(self):
+        self.barre = h = QtWidgets.QHBoxLayout()
+
+        def bouton(texte, f, bulle=""):
+            b = QtWidgets.QPushButton(texte)
+            b.setAutoDefault(False)
+            b.setToolTip(bulle)
+            b.clicked.connect(lambda *_: f())
+            return b
+        self._bouton = bouton
+        self.btnAnnuler = bouton("↶ Annuler", self.annuler, "Ctrl+Z")
+        self.btnRetablir = bouton("↷ Rétablir", self.retablir, "Ctrl+Y")
+        self.btnObservation = bouton(
+            "Ajouter un contact observé…", self.ajouter_observation,
+            "Un contact vu en galerie, en sondage ou sur le terrain, que la "
+            "carte ne porte pas.")
+        self.btnToutVoir = bouton("Tout voir", lambda: self.apercu.tout_voir())
+        self.spinExag = QtWidgets.QDoubleSpinBox()
+        self.spinExag.setRange(.5, 10)
+        self.spinExag.setSingleStep(.5)
+        self.spinExag.setDecimals(1)
+        self.spinExag.setValue(1)
+        self.spinExag.setPrefix("hauteurs × ")
+        self.spinExag.setToolTip("À l'écran seulement.")
+        self.spinExag.valueChanged.connect(
+            lambda v: self.apercu.exagerer(v))
+        self.labEtat = QtWidgets.QLabel()
+        self.btnAppliquer = bouton(
+            "Mettre à jour les couches", self.appliquer,
+            "Reporte la coupe dans les couches QGIS. C'est aussi fait quand "
+            "vous fermez cette fenêtre.")
+        self.btnCanevas = bouton(
+            "Canevas SVG", self.ecrire_canevas,
+            "Un SVG à l'échelle avec la surface, les contacts et les failles, "
+            "à compléter à la main.")
+        self.btnExporter = bouton(
+            "Exporter", lambda: self.appliquer(exporter=True),
+            "GeoPackage, tableaux CSV, figure et canevas.")
+        self.btnFermer = bouton("Fermer", self.close)
+        for w in (self.btnAnnuler, self.btnRetablir, self.btnObservation,
+                  self.btnToutVoir, self.spinExag):
+            h.addWidget(w)
+        h.addStretch(1)
+        for w in (self.labEtat, self.btnAppliquer, self.btnCanevas,
+                  self.btnExporter, self.btnFermer):
+            h.addWidget(w)
+
+    def _faire_panneau(self):
+        """À droite : l'objet choisi, puis la série."""
+        self.panneau = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(self.panneau)
+        v.setContentsMargins(6, 0, 0, 0)
+        self.labChoix = QtWidgets.QLabel()
+        self.labChoix.setWordWrap(True)
+        v.addWidget(self.labChoix)
+        self._form = QtWidgets.QVBoxLayout()
+        self._form.setSpacing(4)
+        v.addLayout(self._form)
+        self._cases = {}
+
+        def nombre(cle, titre, a, b, suffixe, pas=1.0, dec=1):
+            s = QtWidgets.QDoubleSpinBox()
+            s.setRange(a, b)
+            s.setDecimals(dec)
+            s.setSingleStep(pas)
+            s.setSuffix(suffixe)
+            s.setKeyboardTracking(False)
+            s.valueChanged.connect(lambda x, c=cle: self._saisi(c, x))
+            self._ranger(cle, titre, s)
+
+        def liste(cle, titre, choix):
+            c = QtWidgets.QComboBox()
+            for texte, valeur in choix:
+                c.addItem(texte, valeur)
+            c.activated.connect(lambda _i, q=c, k=cle: self._saisi(
+                k, q.currentData()))
+            self._ranger(cle, titre, c)
+
+        def case(cle, titre, bulle=""):
+            c = QtWidgets.QCheckBox(titre)
+            c.setToolTip(bulle)
+            c.clicked.connect(lambda oui, k=cle: self._saisi(k, bool(oui)))
+            self._ranger(cle, "", c)
+        nombre("pendage", "Pendage", 0, 90, " °")
+        nombre("azimut", "vers", 0, 360, " °", 5, 0)
+        nombre("apparent", "Dans la coupe", -89.9, 89.9, " °")
+        nombre("x", "Distance", -1e6, 1e6, " m", 5)
+        nombre("z", "Altitude", -1e5, 1e5, " m", 5)
+        liste("mode", "Jeu", (("rejet vertical", "vertical"),
+                              ("chevauchement", "chevauchement")))
+        nombre("rejet", "Rejet", -1e4, 1e4, " m", 10, 0)
+        nombre("deplacement", "Déplacement", 0, 1e5, " m", 25, 0)
+        liste("sens", "Côté qui bouge", (
+            ("automatique", ""), ("droite", "droite"), ("gauche", "gauche")))
+        case("actif", "Utiliser dans la coupe")
+        case("libre", "Pendage libre", "La limite passe par ce point, avec la "
+             "pente que les autres données lui donnent.")
+        case("renverse", "Série renversée",
+             "Les couches les plus anciennes sont au-dessus.")
+        h = QtWidgets.QHBoxLayout()
+        self.btnReprendre = self._bouton(
+            "Reprendre la valeur calculée", self.reprendre)
+        self.btnSupprimer = self._bouton("Supprimer", self.supprimer, "Suppr")
+        h.addWidget(self.btnReprendre)
+        h.addWidget(self.btnSupprimer)
+        v.addLayout(h)
+        v.addSpacing(10)
+        t = QtWidgets.QLabel("<b>La série</b>, de la plus récente à la plus "
+                             "ancienne. Glissez pour changer l'ordre, "
+                             "double-cliquez pour l'épaisseur.")
+        t.setWordWrap(True)
+        v.addWidget(t)
+        self.listeSerie = QtWidgets.QListWidget()
+        self.listeSerie.setDragDropMode(
+            QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
+        self.listeSerie.model().rowsMoved.connect(
+            lambda *_: QtCore.QTimer.singleShot(0, self._serie_glissee))
+        self.listeSerie.itemDoubleClicked.connect(self._demander_epaisseur)
+        v.addWidget(self.listeSerie, 1)
+
+    def _ranger(self, cle, titre, w):
+        ligne = QtWidgets.QWidget()
+        h = QtWidgets.QHBoxLayout(ligne)
+        h.setContentsMargins(0, 0, 0, 0)
+        if titre:
+            lab = QtWidgets.QLabel(titre)
+            lab.setMinimumWidth(self.fontMetrics().boundingRect(
+                "Côté qui bouge").width() + 6)
+            h.addWidget(lab)
+        h.addWidget(w, 1)
+        self._form.addWidget(ligne)
+        self._cases[cle] = (ligne, w)
+
+    def _faire_tables(self):
         self.table = QtWidgets.QTableWidget()
         self.table_f = QtWidgets.QTableWidget()
         self.table_c = QtWidgets.QTableWidget()
         self.table_h = QtWidgets.QTableWidget()
-
+        for t in (self.table, self.table_f, self.table_c, self.table_h):
+            t.itemChanged.connect(lambda *_: self._table_touchee())
+        self.table.itemSelectionChanged.connect(
+            lambda: self._ligne_choisie(self.table, "contact", "interfaces"))
+        self.table_f.itemSelectionChanged.connect(
+            lambda: self._ligne_choisie(self.table_f, "faille", "failles"))
+        self.table_h.itemSelectionChanged.connect(
+            lambda: self._ligne_choisie(self.table_h, "charniere",
+                                        "charnieres"))
         page_c = QtWidgets.QWidget()
         lc = QtWidgets.QVBoxLayout(page_c)
         lc.setContentsMargins(0, 0, 0, 0)
-        aide_c = QtWidgets.QLabel(
-            "Ordre 1 = terme le plus récent (haut de la série). Les épaisseurs "
-            "proposées sont mesurées perpendiculairement à la stratification entre "
-            "les contacts qui affleurent ; complétez les formations dont un seul "
-            "contact est visible. Cochez « Référence » sur le contact le mieux "
-            "contraint : c'est de lui que part la propagation.")
-        aide_c.setWordWrap(True)
         self.comboRef = QtWidgets.QComboBox()
+        self.comboRef.activated.connect(lambda *_: self._table_touchee())
+        self.labRef = QtWidgets.QLabel("Interface de référence :")
+        for w in (self.labRef, self.comboRef):
+            w.setToolTip("En épaisseurs constantes, toute la série est calée "
+                         "sur ce contact.")
         ligne_ref = QtWidgets.QHBoxLayout()
-        ligne_ref.addWidget(QtWidgets.QLabel("Interface de référence :"))
+        ligne_ref.addWidget(self.labRef)
         ligne_ref.addWidget(self.comboRef, 1)
-        lc.addWidget(aide_c)
         lc.addWidget(self.table_c)
         lc.addLayout(ligne_ref)
 
-        page_h = QtWidgets.QWidget()
-        lh2 = QtWidgets.QVBoxLayout(page_h)
-        lh2.setContentsMargins(0, 0, 0, 0)
-        self.btnAjouterCharniere = QtWidgets.QPushButton("+ Ajouter une charnière")
-        self.btnRetirerCharniere = QtWidgets.QPushButton("− Retirer la ligne")
-        barre_h = QtWidgets.QHBoxLayout()
-        barre_h.addWidget(self.btnAjouterCharniere)
-        barre_h.addWidget(self.btnRetirerCharniere)
-        barre_h.addStretch()
-        aide_h = QtWidgets.QLabel(
-            "Un point de contrôle est une hypothèse assumée : il impose au contact de "
-            "passer par (x, z) avec le pendage apparent donné (positif = l'interface "
-            "monte vers la droite). Deux points de contrôle sur un même contact sont "
-            "raccordés par un arc concentrique (Busk).")
-        aide_h.setWordWrap(True)
-        lh2.addWidget(aide_h)
-        lh2.addWidget(self.table_h)
-        lh2.addLayout(barre_h)
+        self.onglets = QtWidgets.QTabWidget()
+        self.onglets.addTab(self.table, "Interfaces")
+        self.onglets.addTab(self.table_f, "Failles")
+        self.onglets.addTab(page_c, "Colonne")
+        self.onglets.addTab(self.table_h, "Points de passage")
+        self.btnToutCocher = self._bouton(
+            "Tout cocher", lambda: self.cocher_tout(True))
+        self.btnToutDecocher = self._bouton(
+            "Tout décocher", lambda: self.cocher_tout(False),
+            "Pour repartir d'une coupe vide et ne rallumer que ce dont on est "
+            "sûr.")
+        self.btnReinit = self._bouton(
+            "Tout reprendre comme calculé", self.reinitialiser,
+            "Rend à cet onglet ses valeurs calculées.")
+        h = QtWidgets.QHBoxLayout()
+        for b in (self.btnToutCocher, self.btnToutDecocher, self.btnReinit):
+            h.addWidget(b)
+        h.addStretch(1)
+        self.bas = QtWidgets.QWidget()
+        v = QtWidgets.QVBoxLayout(self.bas)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.onglets)
+        v.addLayout(h)
+        self.lienTables = QtWidgets.QToolButton()
+        self.lienTables.setProperty("role", "pli")
+        self.lienTables.setCheckable(True)
+        self.lienTables.setText("▸ Tableaux")
+        self.lienTables.toggled.connect(self._ouvrir_tables)
 
-        onglets = QtWidgets.QTabWidget()
-        onglets.addTab(self.table, "Interfaces")
-        onglets.addTab(self.table_f, "Failles")
-        onglets.addTab(page_c, "Colonne")
-        onglets.addTab(page_h, "Charnières")
+    def _ouvrir_tables(self, oui):
+        self.lienTables.setText(("▾ " if oui else "▸ ") + "Tableaux")
+        self.bas.setVisible(oui)
+        if oui:
+            self.split.setSizes([460, 230])
 
-        self.apercu = ApercuCoupe(self)
+    # ── annuler, rétablir ───────────────────────────────────────────
+    def _avant(self, quoi=None):
+        """À appeler avant un changement. Des retouches de suite au même
+        réglage ne font qu'un pas en arrière."""
+        maintenant = QtCore.QDateTime.currentMSecsSinceEpoch()
+        if quoi is not None and self._dernier and self._dernier[0] == quoi \
+                and maintenant - self._dernier[1] < 1500:
+            self._dernier = (quoi, maintenant)
+            return
+        self._dernier = (quoi, maintenant)
+        self.pile.append(ce.photo(self.modele))
+        del self.pile[:-100], self.refaits[:]
 
-        self.btnAppliquer = QtWidgets.QPushButton("↻ Appliquer et redessiner")
-        self.btnExporter = QtWidgets.QPushButton("💾 Exporter (GPKG + figure)")
-        self.btnFermer = QtWidgets.QPushButton("Fermer")
-        barre = QtWidgets.QHBoxLayout()
-        barre.addWidget(self.btnAppliquer)
-        barre.addWidget(self.btnExporter)
-        barre.addStretch()
-        barre.addWidget(self.btnFermer)
+    def annuler(self):
+        self._revenir(self.pile, self.refaits)
 
-        self.onglets = onglets
-        self.btnToutCocher = QtWidgets.QPushButton("☑ Tout cocher")
-        self.btnToutDecocher = QtWidgets.QPushButton("☐ Tout décocher")
-        self.btnReinit = QtWidgets.QPushButton("↺ Réinitialiser les valeurs")
-        self.btnObservation = QtWidgets.QPushButton("➕ Ajouter une observation")
-        self.btnDessinFaille = QtWidgets.QPushButton("✏ Tracer les failles")
-        self.btnCanevas = QtWidgets.QPushButton("🖊 Canevas SVG")
-        for bouton, bulle in (
-                (self.btnToutCocher, "Rend actives toutes les lignes de l'onglet."),
-                (self.btnToutDecocher,
-                 "Désactive toutes les lignes de l'onglet : utile pour repartir "
-                 "d'une coupe vide et ne rallumer que ce qu'on veut."),
-                (self.btnReinit,
-                 "Rend à l'onglet ses valeurs calculées : pendages d'origine, "
-                 "rejets nuls, épaisseurs mesurées sur les affleurements."),
-                (self.btnObservation,
-                 "Ajoute un contact observé — en galerie, en sondage, sur le "
-                 "terrain — que la carte ne porte pas, ou une charnière imposée."),
-                (self.btnDessinFaille,
-                 "Ouvre le tracé des failles une par une, pour celles dont le "
-                 "pendage n'a pas pu être déterminé."),
-                (self.btnCanevas,
-                 "Écrit un SVG à l'échelle ne portant que la surface, les "
-                 "contacts et les failles, à compléter à la main.")):
-            bouton.setToolTip(bulle)
-        outils = QtWidgets.QHBoxLayout()
-        for bouton in (self.btnToutCocher, self.btnToutDecocher, self.btnReinit,
-                       self.btnObservation, self.btnDessinFaille):
-            outils.addWidget(bouton)
-        outils.addStretch()
-        outils.addWidget(self.btnCanevas)
+    def retablir(self):
+        self._revenir(self.refaits, self.pile)
 
-        split = QtWidgets.QSplitter(Qt.Orientation.Vertical)
-        haut = QtWidgets.QWidget()
-        lh = QtWidgets.QVBoxLayout(haut)
-        lh.setContentsMargins(0, 0, 0, 0)
-        lh.addWidget(onglets)
-        lh.addLayout(outils)
-        split.addWidget(haut)
-        split.addWidget(self.apercu)
-        split.setSizes([340, 300])
+    def _revenir(self, de, vers):
+        if not de:
+            return
+        vers.append(ce.photo(self.modele))
+        ce.revenir(self.modele, de.pop())
+        self._dernier = None
+        self.apercu.sel = self.apercu.survol = None
+        self._change()
+        self._montrer_choix()
 
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(info)
-        lay.addWidget(split)
-        lay.addLayout(barre)
+    # ── recalculer ──────────────────────────────────────────────────
+    def _bientot(self):
+        self._montrer_choix(True)
+        if not self._minuterie.isActive():
+            self._minuterie.start()
 
-        self.btnAppliquer.clicked.connect(self.appliquer)
-        self.btnExporter.clicked.connect(lambda: self.appliquer(exporter=True))
-        self.btnFermer.clicked.connect(self.accept)
-        self.btnAjouterCharniere.clicked.connect(self.ajouter_charniere)
-        self.btnRetirerCharniere.clicked.connect(self.retirer_charniere)
-        self.btnToutCocher.clicked.connect(lambda: self.cocher_tout(True))
-        self.btnToutDecocher.clicked.connect(lambda: self.cocher_tout(False))
-        self.btnReinit.clicked.connect(self.reinitialiser)
-        self.btnObservation.clicked.connect(self.ajouter_observation)
-        self.btnDessinFaille.clicked.connect(self.tracer_failles)
-        self.btnCanevas.clicked.connect(self.ecrire_canevas)
-
-        self.remplir()
+    def _en_direct(self):
+        self._montrer_etat(self.on_calcul(self.modele))
+        self._a_reporter = True
         self.apercu.dessiner(self.modele)
 
-    # -- remplissage -----------------------------------------------------
+    def _change(self):
+        """Un changement est terminé : tout suit, sauf les couches QGIS."""
+        self._minuterie.stop()
+        self._en_direct()
+        self.remplir()
+        self.on_garder(self.modele)
+        self._montrer_choix()
+
+    def _montrer_etat(self, messages):
+        a = self.modele.get("accord")
+        alertes = [m for m in messages if m.startswith("⚠")]
+        t = "" if a is None else "Carte respectée à %.0f %%" % a
+        if alertes:
+            t += "%s⚠ %d remarque%s" % (" · " if t else "", len(alertes),
+                                        "s" if len(alertes) > 1 else "")
+        self.labEtat.setText(t)
+        self.labEtat.setToolTip("\n".join(alertes) or (
+            "Part du profil où la coupe montre la même formation que la "
+            "carte." if t else ""))
+        self.btnAnnuler.setEnabled(bool(self.pile))
+        self.btnRetablir.setEnabled(bool(self.refaits))
+
+    # ── l'objet choisi ──────────────────────────────────────────────
+    def _montrer_choix(self, pendant=False):
+        prise = self.apercu.sel
+        genre, q = prise if prise else ("", {})
+        if genre == "limite":
+            genre, q = "", {}
+        voir = {"contact": ["pendage", "azimut", "apparent", "actif"],
+                "pendage": ["pendage", "azimut", "apparent", "actif"],
+                "charniere": ["apparent", "x", "z", "libre", "actif"],
+                "faille": ["pendage", "azimut", "apparent", "mode", "rejet",
+                           "sens", "actif"]}.get(genre, [])
+        if q.get("manuel"):
+            voir += ["x", "z"] + (["renverse"] if genre == "pendage" else [])
+        if genre == "faille" and str(q.get("mode")).startswith("chev"):
+            voir[voir.index("rejet")] = "deplacement"
+        if not genre:
+            self.labChoix.setText("Choisissez un trait de pendage, une faille "
+                                  "ou une limite dans la coupe.")
+        else:
+            self.labChoix.setText("<b>%s</b><br>%s" % (
+                q.get("nom") or ("Pendage" if q.get("manuel") else "Mesure"),
+                SOURCES["saisie"] if q.get("source") == "saisie" else
+                q.get("commentaire") or SOURCES.get(q.get("source"), "")))
+        self._remplit = True
+        try:
+            for cle, (ligne, w) in self._cases.items():
+                ligne.setVisible(cle in voir)
+                if cle not in voir:
+                    continue
+                v = math.degrees(math.atan(ce.pente(q))) \
+                    if cle == "apparent" else \
+                    ("" if q.get("sens_auto", True) else q.get("sens")) \
+                    if cle == "sens" else \
+                    q.get(cle, cle == "actif")
+                if isinstance(w, QtWidgets.QComboBox):
+                    w.setCurrentIndex(max(0, w.findData(v)))
+                elif isinstance(w, QtWidgets.QCheckBox):
+                    w.setChecked(bool(v))
+                elif not w.hasFocus() or abs(w.value() - float(v)) > .06:
+                    w.setValue(float(v))
+        finally:
+            self._remplit = False
+        self.btnReprendre.setVisible("pendage_init" in q
+                                     and not q.get("manuel"))
+        self.btnReprendre.setEnabled(
+            abs(q.get("pendage", 0) - q.get("pendage_init", 0)) > .01
+            or abs(q.get("azimut", 0) - q.get("azimut_init", 0)) > .01)
+        self.btnSupprimer.setVisible(genre == "charniere"
+                                     or bool(q.get("manuel")))
+
+    def _saisi(self, cle, valeur):
+        """Un réglage du panneau de droite."""
+        if self._remplit or not self.apercu.sel:
+            return
+        genre, q = self.apercu.sel
+        self._avant((id(q), cle))
+        if cle == "apparent":
+            ce.incliner(q, math.tan(math.radians(valeur)))
+        elif cle == "sens":
+            q["sens_auto"] = not valeur
+            q["sens"] = valeur or q.get("sens", "droite")
+        elif cle in ("x", "z"):
+            x, z = (valeur, q["z"]) if cle == "x" else (q["x"], valeur)
+            self.apercu._placer(q, x, z)
+        else:
+            q[cle] = valeur
+            if cle in ("pendage", "azimut"):
+                q["source"] = "saisie"
+        self._change()
+
+    def reprendre(self):
+        """L'objet choisi retrouve la valeur que le plugin avait calculée."""
+        if not self.apercu.sel or "pendage_init" not in self.apercu.sel[1]:
+            return
+        q = self.apercu.sel[1]
+        self._avant()
+        q["pendage"], q["azimut"] = q["pendage_init"], q["azimut_init"]
+        q["source"] = q.get("source_init") or (
+            "mesure" if self.apercu.sel[0] == "pendage" else "defaut")
+        self._change()
+
+    def supprimer(self):
+        """Retire ce qui a été ajouté à la main ; met de côté le reste."""
+        if not self.apercu.sel or self.apercu.sel[0] == "limite":
+            return
+        genre, q = self.apercu.sel
+        self._avant()
+        cle = {"charniere": "charnieres", "pendage": "pendages",
+               "contact": "interfaces"}.get(genre)
+        if genre == "charniere" or q.get("manuel"):
+            self.modele[cle] = [a for a in self.modele[cle] if a is not q]
+            self.apercu.sel = self.apercu.survol = None
+        else:
+            q["actif"] = not q.get("actif", True)
+        self._change()
+
+    # ── ajouter ─────────────────────────────────────────────────────
+    def _pente_locale(self, x, z):
+        champ = cs.champ_en(self.modele, x, z)
+        return champ.pente(x, z) if champ is not None else 0.0
+
+    def poser_pendage(self, x, z):
+        """Un pendage dans la coupe, avec la pente qu'elle a déjà là."""
+        m = self.modele
+        if not (m["x_min"] <= x <= m["x_max"] and
+                m["z_min"] <= z <= cg.z_topo(m["topo"], x) + 5):
+            return
+        self._avant()
+        _xy, az = cg.point_at_distance(m["trace"], x)
+        q = ce.pendage(m, x, z, *cg.slope_to_dip(self._pente_locale(x, z), az))
+        m.setdefault("pendages", []).append(q)
+        self.apercu.sel = ("pendage", q)
+        self._change()
+
+    def ajouter_observation(self, x=None, z=None):
+        """Un contact vu ailleurs que sur la carte."""
+        modele = self.modele
+        formations = [u["formation"] for u in cs.serie(modele)] or sorted(
+            {b["formation"] for b in modele.get("bandes", [])})
+        if len(formations) < 2:
+            QtWidgets.QMessageBox.information(
+                self, "Observation", "Il faut au moins deux formations dans la "
+                "colonne pour décrire un contact.")
+            return
+        dlg = ObservationDialog(modele, formations, self, x, z)
+        if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return
+        self._avant()
+        q = dlg.observation()
+        modele["interfaces"].append(q)
+        modele["interfaces"].sort(key=lambda it: it["x"])
+        self.apercu.sel = ("contact", q)
+        self._change()
+
+    def _menu(self, ou, point):
+        prise = self.apercu.sel
+        genre, q = prise if prise and self.apercu.survol else ("", {})
+        m = QtWidgets.QMenu(self)
+        if genre and genre != "limite":
+            m.addAction("Ne pas utiliser" if q.get("actif", True)
+                        else "Utiliser", lambda: self._saisi(
+                            "actif", not q.get("actif", True)))
+            if self.btnReprendre.isVisibleTo(self) \
+                    and self.btnReprendre.isEnabled():
+                m.addAction("Reprendre la valeur calculée", self.reprendre)
+            if genre == "faille":
+                chev = str(q.get("mode", "")).startswith("chev")
+                m.addAction("Rejet vertical" if chev else "Chevauchement",
+                            lambda: self._saisi("mode", "vertical" if chev
+                                                else "chevauchement"))
+            if genre == "charniere" or q.get("manuel"):
+                m.addAction("Supprimer", self.supprimer)
+        else:
+            m.addAction("Poser un pendage ici",
+                        lambda: self.poser_pendage(*point))
+            m.addAction("Ajouter un contact observé ici…",
+                        lambda: self.ajouter_observation(*point))
+            m.addSeparator()
+            m.addAction("Tout voir", self.apercu.tout_voir)
+        m.exec(ou)
+
+    # ── la série ────────────────────────────────────────────────────
+    def _remplir_serie(self):
+        self.listeSerie.clear()
+        for u in self.modele.get("colonne") or []:
+            e = float(u.get("epaisseur") or 0)
+            depot = u.get("superficiel")
+            it = QtWidgets.QListWidgetItem("%s%s" % (
+                u["formation"] or "?", "  (dépôt)" if depot else
+                "  · %.0f m" % e if e else
+                "  · ? m" if u.get("origine") == "supposée" else ""))
+            image = QtGui.QPixmap(22, 14)
+            image.fill(QtGui.QColor(u.get("couleur") or "#CCCCCC"))
+            it.setIcon(QtGui.QIcon(image))
+            it.setData(Qt.ItemDataRole.UserRole, u["formation"])
+            it.setToolTip("\n".join(x for x in (u.get("description"), {
+                "affleurement": "Épaisseur mesurée entre les contacts.",
+                "saisie": "Épaisseur saisie à la main.",
+                "supposée": "Épaisseur inconnue : une valeur moyenne est "
+                "supposée."}.get(
+                    u.get("origine"), "Épaisseur inconnue." if not depot
+                    else "Posé sur la série, sans en faire partie.")) if x))
+            self.listeSerie.addItem(it)
+
+    def _serie_glissee(self):
+        noms = [self.listeSerie.item(i).data(Qt.ItemDataRole.UserRole)
+                for i in range(self.listeSerie.count())]
+        U = {u["formation"]: u for u in self.modele["colonne"]}
+        if sorted(noms) != sorted(U) or noms == [
+                u["formation"] for u in self.modele["colonne"]]:
+            return
+        self._avant()
+        self.modele["colonne"] = [U[n] for n in noms]
+        self.modele["ordre_saisi"] = True
+        self._change()
+
+    def _demander_epaisseur(self, item):
+        u = self.modele["colonne"][self.listeSerie.row(item)]
+        v, ok = QtWidgets.QInputDialog.getDouble(
+            self, "Épaisseur", "%s, en mètres (0 : inconnue ou mesurée entre "
+            "les contacts) :" % u["formation"], float(u.get("epaisseur") or 0),
+            0, 20000, 0)
+        if ok:
+            self._avant()
+            u.update(epaisseur=v, origine="saisie" if v else "à saisir")
+            self._change()
+
+    # ── les tableaux ────────────────────────────────────────────────
+    def _table_touchee(self):
+        if not self._remplit:
+            self._relire.start(0)
+
+    def _table_changee(self):
+        """Une case a changé : on relit, et la coupe suit."""
+        avant = ce.photo(self.modele)
+        self.lire()
+        if ce.photo(self.modele) != avant:
+            apres = ce.photo(self.modele)
+            ce.revenir(self.modele, avant)
+            self._avant()
+            ce.revenir(self.modele, apres)
+            self.apercu.sel = self.apercu.survol = None
+            self._change()
+
+    def _ligne_choisie(self, table, genre, cle):
+        i = table.currentRow()
+        L = self.modele.get(cle) or []
+        if not self._remplit and 0 <= i < len(L):
+            self.apercu.choisir((genre, L[i]))
+
     def remplir(self):
+        self._remplit = True
+        try:
+            self._remplir()
+        finally:
+            self._remplit = False
+
+    def _liste(self, table, i, col, choix, valeur):
+        combo = QtWidgets.QComboBox()
+        combo.addItems(choix)
+        combo.setCurrentText(valeur)
+        combo.currentIndexChanged.connect(lambda *_: self._table_touchee())
+        table.setCellWidget(i, col, combo)
+
+    @staticmethod
+    def _case(table, i, col, oui):
+        case = QtWidgets.QTableWidgetItem()
+        case.setFlags(Qt.ItemFlag.ItemIsUserCheckable
+                      | Qt.ItemFlag.ItemIsEnabled)
+        case.setCheckState(Qt.CheckState.Checked if oui
+                           else Qt.CheckState.Unchecked)
+        table.setItem(i, col, case)
+
+    @staticmethod
+    def _coche(item, defaut=True):
+        return defaut if item is None else \
+            item.checkState() == Qt.CheckState.Checked
+
+    def _remplir(self):
         inters = self.modele["interfaces"]
         self.table.setRowCount(len(inters))
         self.table.setColumnCount(len(self.COLS))
@@ -294,20 +748,18 @@ class EditeurInterfaces(QtWidgets.QDialog):
             self._cellule(self.table, i, 4, "%.1f" % it["azimut"])
             self._cellule(self.table, i, 5, "%.1f" % it.get("pendage_apparent", 0.0),
                           editable=False)
-            combo = QtWidgets.QComboBox()
-            combo.addItems(["planaire", "busk"])
-            combo.setCurrentText(it.get("methode", "planaire"))
-            self.table.setCellWidget(i, 6, combo)
+            self._liste(self.table, i, 6, ["planaire", "busk"],
+                        it.get("methode", "planaire"))
             self._cellule(self.table, i, 7,
                           SOURCES.get(it.get("source"), it.get("source", "")),
                           editable=False)
+            if it.get("commentaire"):
+                self.table.item(i, 7).setToolTip(it["commentaire"])
             ecart = it.get("ecart_colonne")
             self._cellule(self.table, i, 8,
-                          "" if ecart is None else "%+.0f" % ecart, editable=False)
-            case = QtWidgets.QTableWidgetItem()
-            case.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
-            case.setCheckState(Qt.CheckState.Checked if it.get("actif", True) else Qt.CheckState.Unchecked)
-            self.table.setItem(i, 9, case)
+                          "" if ecart is None else "0" if abs(ecart) < .5
+                          else "%+.0f" % ecart, editable=False)
+            self._case(self.table, i, 9, it.get("actif", True))
         self.table.resizeColumnsToContents()
 
         failles = self.modele["failles"]
@@ -319,23 +771,16 @@ class EditeurInterfaces(QtWidgets.QDialog):
             self._cellule(self.table_f, i, 1, "%.1f" % fa["x"], editable=False)
             self._cellule(self.table_f, i, 2, "%.1f" % fa["pendage"])
             self._cellule(self.table_f, i, 3, "%.1f" % fa["azimut"])
-            combo_t = QtWidgets.QComboBox()
-            combo_t.addItems(self.TYPES_F)
-            combo_t.setCurrentText("chevauchement"
-                                   if str(fa.get("mode", "vertical")).startswith("chev")
-                                   else "verticale")
-            self.table_f.setCellWidget(i, 4, combo_t)
+            self._liste(self.table_f, i, 4, self.TYPES_F,
+                        "chevauchement"
+                        if str(fa.get("mode", "vertical")).startswith("chev")
+                        else "verticale")
             self._cellule(self.table_f, i, 5, "%.1f" % fa.get("rejet", 0.0))
             self._cellule(self.table_f, i, 6, "%.1f" % fa.get("deplacement", 0.0))
-            combo = QtWidgets.QComboBox()
-            combo.addItems(["automatique", "droite", "gauche"])
-            combo.setCurrentText("automatique" if fa.get("sens_auto", True)
-                                 else fa.get("sens", "droite"))
-            self.table_f.setCellWidget(i, 7, combo)
-            case = QtWidgets.QTableWidgetItem()
-            case.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
-            case.setCheckState(Qt.CheckState.Checked if fa.get("actif", True) else Qt.CheckState.Unchecked)
-            self.table_f.setItem(i, 8, case)
+            self._liste(self.table_f, i, 7, ["automatique", "droite", "gauche"],
+                        "automatique" if fa.get("sens_auto", True)
+                        else fa.get("sens", "droite"))
+            self._case(self.table_f, i, 8, fa.get("actif", True))
             self._cellule(self.table_f, i, 9,
                           SOURCES.get(fa.get("source"), fa.get("source", "")),
                           editable=False)
@@ -345,6 +790,7 @@ class EditeurInterfaces(QtWidgets.QDialog):
 
         self._remplir_colonne()
         self._remplir_charnieres()
+        self._remplir_serie()
 
     def _remplir_colonne(self):
         colonne = self.modele.get("colonne", [])
@@ -361,156 +807,149 @@ class EditeurInterfaces(QtWidgets.QDialog):
                           editable=False)
             if u.get("description"):
                 self.table_c.item(i, 4).setToolTip(u["description"])
+            self._case(self.table_c, i, 5, u.get("superficiel"))
         self.table_c.resizeColumnsToContents()
 
         ref = self.modele.get("ref_nom") or self.comboRef.currentText()
-        self.comboRef.blockSignals(True)
         self.comboRef.clear()
         self.comboRef.addItems(noms_ref)
         if ref in noms_ref:
             self.comboRef.setCurrentText(ref)
-        self.comboRef.blockSignals(False)
 
     def _remplir_charnieres(self):
         charnieres = self.modele.setdefault("charnieres", [])
-        noms = [it["nom"] for it in self.modele["interfaces"]] or [""]
+        noms = [it["nom"] for it in self.modele["interfaces"]]
         self.table_h.setRowCount(len(charnieres))
         self.table_h.setColumnCount(len(self.COLS_H))
         self.table_h.setHorizontalHeaderLabels(self.COLS_H)
         for i, ch in enumerate(charnieres):
-            combo = QtWidgets.QComboBox()
-            combo.addItems(noms)
-            if ch.get("nom") in noms:
-                combo.setCurrentText(ch["nom"])
-            self.table_h.setCellWidget(i, 0, combo)
+            choix = list(dict.fromkeys(noms + [ch.get("nom", "")]))
+            self._liste(self.table_h, i, 0, choix, ch.get("nom", ""))
             self._cellule(self.table_h, i, 1, "%.1f" % float(ch.get("x", 0.0)))
             self._cellule(self.table_h, i, 2, "%.1f" % float(ch.get("z", 0.0)))
             self._cellule(self.table_h, i, 3, "%.1f" % float(ch.get("pendage_apparent", 0.0)))
-            case = QtWidgets.QTableWidgetItem()
-            case.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
-            case.setCheckState(Qt.CheckState.Checked if ch.get("actif", True) else Qt.CheckState.Unchecked)
-            self.table_h.setItem(i, 4, case)
+            self._case(self.table_h, i, 4, ch.get("actif", True))
         self.table_h.resizeColumnsToContents()
-
-    def ajouter_charniere(self):
-        modele = self.modele
-        noms = [it["nom"] for it in modele["interfaces"]]
-        x = 0.5 * (modele["x_min"] + modele["x_max"])
-        z = 0.5 * (modele["z_min"] + cg.z_topo(modele["topo"], x))
-        modele.setdefault("charnieres", []).append(
-            dict(nom=noms[0] if noms else "", x=x, z=z,
-                 pendage_apparent=0.0, actif=True))
-        self._remplir_charnieres()
-
-    def retirer_charniere(self):
-        ligne = self.table_h.currentRow()
-        charnieres = self.modele.setdefault("charnieres", [])
-        if 0 <= ligne < len(charnieres):
-            charnieres.pop(ligne)
-            self._remplir_charnieres()
 
     @staticmethod
     def _cellule(table, ligne, col, texte, editable=True):
         item = QtWidgets.QTableWidgetItem(str(texte))
         if not editable:
-            item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             item.setForeground(QtGui.QBrush(QtGui.QColor("#555555")))
         table.setItem(ligne, col, item)
 
     # -- lecture ---------------------------------------------------------
     def lire(self):
-        """Reporte les valeurs saisies dans le modèle."""
+        """Reporte les valeurs saisies dans les tableaux. Une valeur relue
+        telle qu'elle est affichée, au dixième, n'est pas une saisie."""
+        def nouveau(item, q, cle, tol=.051):
+            v = _nombre(item, q.get(cle, 0.0))
+            if abs(v - float(q.get(cle, 0.0))) > tol:
+                q[cle] = v
+                return True
+            return False
         for i, it in enumerate(self.modele["interfaces"]):
             if it.get("manuel"):
-                it["x"] = _nombre(self.table.item(i, 1), it["x"])
-                it["z"] = _nombre(self.table.item(i, 2), it["z"])
-                _xy, az = cg.point_at_distance(self.modele["trace"], it["x"])
-                it["azimut_coupe"] = az
-            it["pendage"] = _nombre(self.table.item(i, 3), it["pendage"])
-            it["azimut"] = _nombre(self.table.item(i, 4), it["azimut"])
+                if nouveau(self.table.item(i, 1), it, "x") | \
+                        nouveau(self.table.item(i, 2), it, "z"):
+                    _xy, az = cg.point_at_distance(self.modele["trace"], it["x"])
+                    it["azimut_coupe"] = az
+            if nouveau(self.table.item(i, 3), it, "pendage") | \
+                    nouveau(self.table.item(i, 4), it, "azimut"):
+                it["source"] = "saisie"
             widget = self.table.cellWidget(i, 6)
             if widget is not None:
                 it["methode"] = widget.currentText()
-            case = self.table.item(i, 9)
-            it["actif"] = bool(case is None or case.checkState() == Qt.CheckState.Checked)
-            # la table affiche les angles au dixième : une valeur relue
-            # identique à l'affichage n'est pas une saisie de l'utilisateur
-            if (abs(it["pendage"] - it.get("pendage_init", it["pendage"])) > 0.06 or
-                    abs(it["azimut"] - it.get("azimut_init", it["azimut"])) > 0.06):
-                it["source"] = "saisie"
+            it["actif"] = self._coche(self.table.item(i, 9))
         for i, fa in enumerate(self.modele["failles"]):
-            fa["pendage"] = _nombre(self.table_f.item(i, 2), fa["pendage"])
-            fa["azimut"] = _nombre(self.table_f.item(i, 3), fa["azimut"])
+            if nouveau(self.table_f.item(i, 2), fa, "pendage") | \
+                    nouveau(self.table_f.item(i, 3), fa, "azimut"):
+                fa["source"] = "saisie"
             widget = self.table_f.cellWidget(i, 4)
             if widget is not None:
                 fa["mode"] = ("chevauchement"
                               if widget.currentText().startswith("chev") else "vertical")
-            fa["rejet"] = _nombre(self.table_f.item(i, 5), fa.get("rejet", 0.0))
-            fa["deplacement"] = _nombre(self.table_f.item(i, 6),
-                                        fa.get("deplacement", 0.0))
+            nouveau(self.table_f.item(i, 5), fa, "rejet")
+            nouveau(self.table_f.item(i, 6), fa, "deplacement")
             widget = self.table_f.cellWidget(i, 7)
             if widget is not None:
                 choix = widget.currentText()
                 fa["sens_auto"] = (choix == "automatique")
                 if choix != "automatique":
                     fa["sens"] = choix
-            case = self.table_f.item(i, 8)
-            fa["actif"] = bool(case is None or case.checkState() == Qt.CheckState.Checked)
+            fa["actif"] = self._coche(self.table_f.item(i, 8))
 
         colonne = self.modele.get("colonne", [])
+        rangs = {}
         for i, u in enumerate(colonne):
-            u["ordre"] = _nombre(self.table_c.item(i, 0), i + 1)
-            nouvelle = _nombre(self.table_c.item(i, 2), u.get("epaisseur", 0.0))
-            if abs(nouvelle - float(u.get("epaisseur", 0.0))) > 1e-6:
-                u["origine"] = "saisie"
-            u["epaisseur"] = nouvelle
-        colonne.sort(key=lambda u: u.get("ordre", 0))
+            rangs[id(u)] = _nombre(self.table_c.item(i, 0), i + 1)
+            if nouveau(self.table_c.item(i, 2), u, "epaisseur", .51):
+                u["origine"] = "saisie" if u["epaisseur"] > 0 else "à saisir"
+            depot = self._coche(self.table_c.item(i, 5), False)
+            if depot != bool(u.get("superficiel")):
+                u["superficiel"], u["superficiel_saisi"] = depot, True
+        ordre = [id(u) for u in colonne]
+        colonne.sort(key=lambda u: rangs[id(u)])
+        if [id(u) for u in colonne] != ordre:
+            self.modele["ordre_saisi"] = True
         if self.comboRef.count():
             self.modele["ref_nom"] = self.comboRef.currentText()
 
-        charnieres = self.modele.setdefault("charnieres", [])
-        for i, ch in enumerate(charnieres):
+        for i, ch in enumerate(self.modele.setdefault("charnieres", [])):
             widget = self.table_h.cellWidget(i, 0)
-            if widget is not None:
+            if widget is not None and widget.currentText() != ch.get("nom"):
                 ch["nom"] = widget.currentText()
-            ch["x"] = _nombre(self.table_h.item(i, 1), ch.get("x", 0.0))
-            ch["z"] = _nombre(self.table_h.item(i, 2), ch.get("z", 0.0))
-            ch["pendage_apparent"] = _nombre(self.table_h.item(i, 3),
-                                             ch.get("pendage_apparent", 0.0))
-            case = self.table_h.item(i, 4)
-            ch["actif"] = bool(case is None or case.checkState() == Qt.CheckState.Checked)
+                ch.pop("formations", None)
+            nouveau(self.table_h.item(i, 1), ch, "x")
+            nouveau(self.table_h.item(i, 2), ch, "z")
+            if nouveau(self.table_h.item(i, 3), ch, "pendage_apparent"):
+                ch["libre"] = False
+            ch["actif"] = self._coche(self.table_h.item(i, 4))
 
     def appliquer(self, exporter=False):
+        """Reporte la coupe dans les couches QGIS, et les fichiers."""
+        self._relire.stop()
+        self._minuterie.stop()
+        avant = ce.photo(self.modele)
         self.lire()
-        self.on_apply(self.modele, exporter)
+        if ce.photo(self.modele) != avant:
+            self.pile.append(avant)
+        self._montrer_etat(self.on_apply(self.modele, exporter) or [])
+        self._a_reporter = False
+        self.on_garder(self.modele)
         self.remplir()
         self.apercu.dessiner(self.modele)
 
+    def done(self, r):
+        """Fermer, par le bouton, la croix ou Échap, reporte la coupe."""
+        if self._a_reporter:
+            self.appliquer()
+        super().done(r)
+
     # -- outils communs aux onglets --------------------------------------
     def _onglet_courant(self):
-        """(table, liste du modèle, colonne de la case « Actif »)."""
-        index = self.onglets.currentIndex()
-        if index == 0:
-            return self.table, self.modele["interfaces"], 9
-        if index == 1:
-            return self.table_f, self.modele["failles"], 8
-        if index == 3:
-            return self.table_h, self.modele.setdefault("charnieres", []), 4
-        return None, None, None
+        """La liste du modèle que montre l'onglet ; None pour la colonne."""
+        return {0: "interfaces", 1: "failles", 3: "charnieres"}.get(
+            self.onglets.currentIndex())
 
     def cocher_tout(self, etat):
-        table, liste, colonne = self._onglet_courant()
-        if table is None:
+        cle = self._onglet_courant()
+        if cle is None:
             return
         self.lire()
-        for element in liste:
+        self._avant()
+        for element in self.modele.get(cle) or []:
             element["actif"] = bool(etat)
-        self.remplir()
+        self._change()
 
     def reinitialiser(self):
         """Rend à l'onglet courant ses valeurs calculées."""
+        self._avant()
         index = self.onglets.currentIndex()
         if index == 0:
+            self.modele["interfaces"] = [
+                it for it in self.modele["interfaces"] if not it.get("manuel")]
             for it in self.modele["interfaces"]:
                 it["pendage"] = it.get("pendage_init", it["pendage"])
                 it["azimut"] = it.get("azimut_init", it["azimut"])
@@ -528,61 +967,20 @@ class EditeurInterfaces(QtWidgets.QDialog):
                 fa["sens_auto"] = True
                 fa["actif"] = True
         elif index == 2:
-            for u in self.modele.get("colonne", []):
+            U = self.modele.get("colonne", [])
+            for u in U:
                 u["epaisseur"] = u.get("epaisseur_init", u.get("epaisseur", 0.0))
                 u["origine"] = ("affleurement" if u["epaisseur"] > 0
                                 else "à saisir")
+                u["superficiel"] = u.get("superficiel_init",
+                                         u.get("superficiel", False))
+                u.pop("superficiel_saisi", None)
+            U.sort(key=lambda u: u.get("ordre", 0))
+            self.modele["ordre_saisi"] = False
         else:
             self.modele["charnieres"] = []
-        self.remplir()
-        self.apercu.dessiner(self.modele)
-
-    def ajouter_observation(self):
-        """Ajoute un contact observé ailleurs que sur la carte, ou une charnière."""
-        if self.onglets.currentIndex() == 3:
-            self.ajouter_charniere()
-            return
-        self.lire()
-        modele = self.modele
-        formations = [u["formation"] for u in modele.get("colonne", [])]
-        if not formations:
-            formations = sorted({b["formation"] for b in modele.get("bandes", [])})
-        if len(formations) < 2:
-            QtWidgets.QMessageBox.information(
-                self, "Observation", "Il faut au moins deux formations dans la "
-                "colonne pour décrire un contact.")
-            return
-        dlg = ObservationDialog(modele, formations, self)
-        if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
-            return
-        observation = dlg.observation()
-        modele["interfaces"].append(observation)
-        modele["interfaces"].sort(key=lambda it: it["x"])
-        self.onglets.setCurrentIndex(0)
-        self.remplir()
-        self.apercu.dessiner(modele)
-
-    def tracer_failles(self):
-        if not self.modele.get("failles"):
-            QtWidgets.QMessageBox.information(
-                self, "Failles", "Aucune faille ne recoupe ce tracé.")
-            return
-        self.lire()
-        depart = 0
-        for i, fa in enumerate(self.modele["failles"]):
-            if fa.get("source") in (None, "", "defaut"):
-                depart = i
-                break
-
-        def appliquer(modele, exporter):
-            self.on_apply(modele, exporter)
-            self.remplir()
-            self.apercu.dessiner(modele)
-
-        fenetre = DessinFaille(self.modele, appliquer, self, depart=depart)
-        fenetre.exec()
-        self.remplir()
-        self.apercu.dessiner(self.modele)
+        self.apercu.sel = self.apercu.survol = None
+        self._change()
 
     def ecrire_canevas(self):
         self.lire()
@@ -601,91 +999,6 @@ def _nombre(item, defaut):
         return defaut
 
 
-class ApercuCoupe(QtWidgets.QWidget):
-    """Aperçu de la coupe : matplotlib si disponible, sinon résumé texte."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.canvas = None
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        try:
-            try:                            # matplotlib >= 3.5, Qt 5 ou 6
-                from matplotlib.backends.backend_qtagg import (
-                    FigureCanvasQTAgg)
-            except ImportError:
-                from matplotlib.backends.backend_qt5agg import (
-                    FigureCanvasQTAgg)
-            from matplotlib.figure import Figure
-            self.figure = Figure(figsize=(8, 3.2), tight_layout=True)
-            self.canvas = FigureCanvasQTAgg(self.figure)
-            lay.addWidget(self.canvas)
-        except Exception:
-            self.texte = QtWidgets.QTextEdit()
-            self.texte.setReadOnly(True)
-            self.texte.setPlaceholderText(
-                "matplotlib n'est pas installé : aperçu indisponible, "
-                "les couches QGIS restent produites.")
-            lay.addWidget(self.texte)
-
-    def dessiner(self, modele, surbrillance=None, points=None):
-        if self.canvas is None:
-            self.texte.setPlainText(
-                "%d interfaces, %d failles, %d formations.\n"
-                "Les couches sont mises à jour dans QGIS à chaque « Appliquer »."
-                % (len(modele["interfaces"]), len(modele["failles"]),
-                   len(modele.get("bandes", []))))
-            return
-        self.figure.clear()
-        ax = self.figure.add_subplot(111)
-        topo = modele["topo"]
-        ax.plot([p[0] for p in topo], [p[1] for p in topo], "-k", linewidth=1.4)
-        for poly, couleur, _nom in modele.get("polygones", []):
-            if len(poly) >= 3:
-                ax.fill([p[0] for p in poly], [p[1] for p in poly],
-                        color=couleur, alpha=0.75, linewidth=0)
-        for lim in modele.get("limites", []):
-            for morceau in lim.get("courbes", []):
-                if len(morceau) >= 2:
-                    ax.plot([p[0] for p in morceau], [p[1] for p in morceau],
-                            "-", color="#555555", linewidth=0.6)
-        for it in modele["interfaces"]:
-            for morceau in it.get("courbe", []):
-                if len(morceau) >= 2:
-                    ax.plot([p[0] for p in morceau], [p[1] for p in morceau],
-                            "-", color="#333333", linewidth=0.8)
-        for fa in modele["failles"]:
-            if fa.get("trace"):
-                vedette = surbrillance is not None and fa is surbrillance
-                ax.plot([p[0] for p in fa["trace"]], [p[1] for p in fa["trace"]],
-                        "-", color="#FF6F00" if vedette else "#C62828",
-                        linewidth=3.0 if vedette else 1.6)
-        if surbrillance is not None:
-            ax.plot([surbrillance["x"]], [surbrillance["z"]], "o",
-                    color="#FF6F00", markersize=8, markeredgecolor="white")
-        if points:
-            ax.plot([p[0] for p in points], [p[1] for p in points], "--o",
-                    color="#6A1B9A", linewidth=1.2, markersize=5)
-        for cav in modele.get("cavites", []):
-            for morceau in cav.get("morceaux", []):
-                if len(morceau) >= 2:
-                    ax.plot([p[0] for p in morceau], [p[1] for p in morceau],
-                            "-", color="#0D47A1", linewidth=1.4, alpha=0.9)
-        if modele.get("points3d"):
-            ax.plot([p["x"] for p in modele["points3d"]],
-                    [p["z"] for p in modele["points3d"]], "o",
-                    color="#0D47A1", markersize=3)
-        for ch in modele.get("charnieres", []):
-            if ch.get("actif", True):
-                ax.plot([ch["x"]], [ch["z"]], "x", color="#6A1B9A", markersize=7)
-        ax.set_xlabel("Distance (m)")
-        ax.set_ylabel("Altitude (m)")
-        ax.set_xlim(modele["x_min"], modele["x_max"])
-        ax.set_ylim(modele["z_min"], modele["z_max"])
-        ax.grid(True, linestyle="--", alpha=0.3)
-        self.canvas.draw_idle()
-
-
 class ObservationDialog(QtWidgets.QDialog):
     """Saisie d'un contact observé que la carte ne porte pas.
 
@@ -696,12 +1009,12 @@ class ObservationDialog(QtWidgets.QDialog):
     servir de référence à la propagation.
     """
 
-    def __init__(self, modele, formations, parent=None):
+    def __init__(self, modele, formations, parent=None, x=None, z=None):
         super().__init__(parent)
         self.modele = modele
         self.setWindowTitle("Coupe géologique — ajouter une observation")
 
-        x_defaut = 0.5 * (modele["x_min"] + modele["x_max"])
+        x_defaut = 0.5 * (modele["x_min"] + modele["x_max"]) if x is None else x
         self.comboGauche = QtWidgets.QComboBox()
         self.comboDroite = QtWidgets.QComboBox()
         self.comboGauche.addItems(formations)
@@ -717,7 +1030,8 @@ class ObservationDialog(QtWidgets.QDialog):
         self.spinZ.setRange(modele["z_min"] - 1000.0, modele["z_max"] + 1000.0)
         self.spinZ.setDecimals(1)
         self.spinZ.setSuffix(" m d'altitude")
-        self.spinZ.setValue(cg.z_topo(modele["topo"], x_defaut))
+        self.spinZ.setValue(cg.z_topo(modele["topo"], x_defaut)
+                            if z is None else z)
         self.btnSol = QtWidgets.QPushButton("= terrain")
         self.btnSol.setToolTip("Place l'observation à l'altitude du MNT à cette "
                                "abscisse (contact vu en surface).")
@@ -769,170 +1083,12 @@ class ObservationDialog(QtWidgets.QDialog):
         self.spinAzimut.setValue(az % 360.0)
 
     def observation(self):
-        gauche = self.comboGauche.currentText()
-        droite = self.comboDroite.currentText()
-        x = float(self.spinX.value())
-        _xy, az_section = cg.point_at_distance(self.modele["trace"], x)
-        pendage = float(self.spinPendage.value())
-        azimut = float(self.spinAzimut.value())
-        return dict(nom=" / ".join(sorted([gauche or "?", droite or "?"])),
-                    x=x, z=float(self.spinZ.value()),
-                    formation_gauche=gauche, formation_droite=droite,
-                    pendage=pendage, azimut=azimut,
-                    pendage_init=pendage, azimut_init=azimut,
-                    source="saisie", source_init="saisie",
-                    methode="planaire", methode_init="planaire",
-                    actif=True, manuel=True, anormal=False,
-                    commentaire="observation saisie à la main",
-                    azimut_coupe=az_section,
-                    pendage_apparent=cg.apparent_dip(pendage, azimut, az_section))
-
-
-class DessinFaille(QtWidgets.QDialog):
-    """Tracer à la main, une par une, les failles dont le pendage est inconnu.
-
-    Quand la couche ne porte pas de pendage et que la trace de la faille est
-    trop rectiligne pour qu'un plan s'y ajuste, aucune valeur n'est
-    défendable : c'est alors à l'interprète de décider. On clique deux points
-    dans la coupe, la pente du segment devient le pendage apparent de la
-    faille, et son point d'affleurement — lui, observé — reste où il est.
-    """
-
-    def __init__(self, modele, on_apply, parent=None, depart=None):
-        super().__init__(parent)
-        self.modele = modele
-        self.on_apply = on_apply
-        self.failles = modele["failles"]
-        self.index = 0
-        if depart is not None and 0 <= depart < len(self.failles):
-            self.index = depart
-        self.points = []
-
-        self.setWindowTitle("Coupe géologique — tracer une faille")
-        self.resize(900, 620)
-
-        self.lblFaille = QtWidgets.QLabel("")
-        self.lblFaille.setStyleSheet("font-weight:bold;")
-        aide = QtWidgets.QLabel(
-            "Cliquez <b>deux points</b> dans la coupe pour donner son inclinaison "
-            "à la faille : seule la pente du segment est retenue, l'affleurement "
-            "reste à l'abscisse où la carte le place. Vous pouvez aussi saisir "
-            "directement le pendage apparent (positif = la faille remonte vers la "
-            "droite).")
-        aide.setWordWrap(True)
-        aide.setStyleSheet("QLabel { background:#fff6e5; border:1px solid #f0d9aa;"
-                           " border-radius:4px; padding:6px; color:#6b4a1a; }")
-
-        self.apercu = ApercuCoupe(self)
-        self.spinPendage = QtWidgets.QDoubleSpinBox()
-        self.spinPendage.setRange(-89.9, 89.9)
-        self.spinPendage.setDecimals(1)
-        self.spinPendage.setSuffix(" ° apparent")
-        self.btnPrec = QtWidgets.QPushButton("◀ Précédente")
-        self.btnSuiv = QtWidgets.QPushButton("Suivante ▶")
-        self.btnEffacer = QtWidgets.QPushButton("Effacer les points")
-        self.btnAppliquer = QtWidgets.QPushButton("↻ Appliquer")
-        self.btnFermer = QtWidgets.QPushButton("Fermer")
-
-        barre = QtWidgets.QHBoxLayout()
-        barre.addWidget(self.btnPrec)
-        barre.addWidget(self.btnSuiv)
-        barre.addSpacing(12)
-        barre.addWidget(QtWidgets.QLabel("Pendage apparent :"))
-        barre.addWidget(self.spinPendage)
-        barre.addWidget(self.btnEffacer)
-        barre.addStretch()
-        barre.addWidget(self.btnAppliquer)
-        barre.addWidget(self.btnFermer)
-
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(self.lblFaille)
-        lay.addWidget(aide)
-        lay.addWidget(self.apercu, 1)
-        lay.addLayout(barre)
-
-        self.btnPrec.clicked.connect(lambda: self.aller(-1))
-        self.btnSuiv.clicked.connect(lambda: self.aller(+1))
-        self.btnEffacer.clicked.connect(self.effacer)
-        self.btnAppliquer.clicked.connect(self.appliquer)
-        self.btnFermer.clicked.connect(self.accept)
-        self.spinPendage.valueChanged.connect(self.pendage_saisi)
-
-        if self.apercu.canvas is not None:
-            self.apercu.canvas.mpl_connect("button_press_event", self._clic)
-        self.rafraichir()
-
-    # -- navigation ------------------------------------------------------
-    def faille(self):
-        if not self.failles:
-            return None
-        return self.failles[self.index % len(self.failles)]
-
-    def aller(self, pas):
-        if not self.failles:
-            return
-        self.index = (self.index + pas) % len(self.failles)
-        self.points = []
-        self.rafraichir()
-
-    def effacer(self):
-        self.points = []
-        self.rafraichir()
-
-    def rafraichir(self):
-        fa = self.faille()
-        if fa is None:
-            self.lblFaille.setText("Aucune faille dans cette coupe.")
-            return
-        self.lblFaille.setText(
-            "Faille %d / %d — %s, affleurement à %.0f m — pendage %.0f° vers "
-            "%.0f° (%s)" % (self.index + 1, len(self.failles), fa["nom"], fa["x"],
-                            fa["pendage"], fa["azimut"],
-                            SOURCES.get(fa.get("source"), fa.get("source", ""))))
-        self.spinPendage.blockSignals(True)
-        self.spinPendage.setValue(max(-89.9, min(89.9,
-                                  fa.get("pendage_apparent", 0.0))))
-        self.spinPendage.blockSignals(False)
-        self.apercu.dessiner(self.modele, surbrillance=fa, points=self.points)
-
-    # -- saisie ----------------------------------------------------------
-    def _clic(self, event):
-        if event.inaxes is None or event.xdata is None:
-            return
-        self.points.append((float(event.xdata), float(event.ydata)))
-        if len(self.points) >= 2:
-            self.definir(self.points[-2], self.points[-1])
-            self.points = self.points[-2:]
-        self.rafraichir()
-
-    def definir(self, p1, p2):
-        """Donne à la faille courante la pente du segment tracé."""
-        fa = self.faille()
-        if fa is None:
-            return
-        pente = cg.slope_between(p1, p2)
-        az_section = fa.get("azimut_coupe", 0.0)
-        if pente is None:
-            fa["pendage"] = 90.0
-            fa["azimut"] = (az_section + 90.0) % 360.0
-        else:
-            fa["pendage"], fa["azimut"] = cg.slope_to_dip(pente, az_section)
-        fa["source"] = "saisie"
-        fa["commentaire"] = "tracée à la main"
-        fa["pendage_apparent"] = cg.apparent_dip(fa["pendage"], fa["azimut"],
-                                                 az_section)
-
-    def pendage_saisi(self, valeur):
-        fa = self.faille()
-        if fa is None:
-            return
-        pente = math.tan(math.radians(max(-89.9, min(89.9, float(valeur)))))
-        self.definir((0.0, 0.0), (1.0, pente))
-        self.rafraichir()
-
-    def appliquer(self):
-        self.on_apply(self.modele, False)
-        self.rafraichir()
+        return ce.contact(self.modele, float(self.spinX.value()),
+                          float(self.spinZ.value()),
+                          self.comboGauche.currentText(),
+                          self.comboDroite.currentText(),
+                          float(self.spinPendage.value()),
+                          float(self.spinAzimut.value()))
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -947,6 +1103,7 @@ class CoupeGeologiqueMixin:
         self._cg_trace = None          # (couche, feature)
         self._cg_modele = None
         self._cg_dialog = None
+        self._cg_muet = None
 
         self.btnCgPickLine.clicked.connect(self._cg_choisir_trace)
         self.btnCgRun.clicked.connect(self._cg_construire)
@@ -958,6 +1115,9 @@ class CoupeGeologiqueMixin:
 
     # -- utilitaires -----------------------------------------------------
     def _cglog(self, msg):
+        if self._cg_muet is not None:        # recalcul en direct
+            self._cg_muet.append(msg)
+            return
         self.textLogCg.append(msg)
         QtWidgets.QApplication.processEvents()
 
@@ -1085,12 +1245,13 @@ class CoupeGeologiqueMixin:
             modele = self._cg_modele_initial()
             if modele is None:
                 return
+            self._cg_reprendre(modele)
             self._cg_modele = modele
             self._cg_calculer(modele)
             self._cg_publier(modele, exporter=False)
             self.progressCg.setValue(100)
-            self._cglog("✅ Coupe construite. Ouvrez « Orientation des interfaces » "
-                        "pour corriger les pendages.")
+            self._cglog("✅ Coupe construite. Corrigez-la à la souris dans "
+                        "la fenêtre qui s'ouvre.")
             self._cg_ouvrir_editeur()
         except Exception as e:
             import traceback
@@ -1173,6 +1334,7 @@ class CoupeGeologiqueMixin:
         self._cg_failles(modele)
         self.progressCg.setValue(60)
         self._cg_colonne_initiale(modele)
+        self._cg_pendages(modele)
         self._cg_appliquer_palette(modele)
         self._cg_projections(modele)
         self.progressCg.setValue(70)
@@ -1475,6 +1637,8 @@ class CoupeGeologiqueMixin:
         bandes = modele["bandes"]
         topo = modele["topo"]
         interfaces = []
+        pas = topo[1][0] - topo[0][0]
+        descr = modele.get("descriptions", {})
         for gauche, droite in zip(bandes[:-1], bandes[1:]):
             x = 0.5 * (gauche["x_fin"] + droite["x_debut"])
             if droite["formation"] == gauche["formation"]:
@@ -1490,6 +1654,14 @@ class CoupeGeologiqueMixin:
                                    formation_droite=droite["formation"],
                                    pendage=0.0, azimut=0.0, source="defaut",
                                    methode="planaire", actif=True))
+            # la pente du terrain, à l'échelle des deux formations
+            portee = max(2 * pas, min(100.0, 0.5 * min(
+                b["x_fin"] - b["x_debut"] for b in (gauche, droite))))
+            interfaces[-1]["pente_sol"] = cg.ground_slope(topo, x, portee)
+            # au bord d'un éboulis, ce n'est pas une couche qui affleure
+            interfaces[-1]["depot"] = any(
+                cs.superficiel(b["formation"], descr.get(b["formation"], ""))
+                for b in (gauche, droite))
         if not interfaces:
             self._cglog("⚠ Aucun contact : une seule formation le long du tracé.")
 
@@ -1564,7 +1736,7 @@ class CoupeGeologiqueMixin:
                 continue
             try:
                 pendage = float(f[champ_p])
-                azimut = float(f[champ_a])
+                azimut = cg.dip_azimuth_from_field(f[champ_a], champ_a)
             except (TypeError, ValueError):
                 continue
             if best is None or d < best[2]:
@@ -1645,7 +1817,7 @@ class CoupeGeologiqueMixin:
         xf = (QgsCoordinateTransform(lyr.crs(), crs, QgsProject.instance())
               if lyr.crs() != crs else None)
         trace = modele["geom_trace"]
-        n = 0
+        n, directions = 0, set()
         for f in lyr.getFeatures():
             g = QgsGeometry(f.geometry())
             if g.isEmpty():
@@ -1676,10 +1848,13 @@ class CoupeGeologiqueMixin:
                         except (TypeError, ValueError):
                             pass
                         break
-                for champ in ("azimut", "AZIMUT", "dip_dir", "DIPDIR", "direction"):
+                for champ in ("azimut", "AZIMUT", "dip_dir", "DIPDIR",
+                              "direction", "DIRECTION", "strike", "STRIKE"):
                     if lyr.fields().indexOf(champ) >= 0:
                         try:
-                            azimut = float(f[champ])
+                            azimut = cg.dip_azimuth_from_field(f[champ], champ)
+                            if cg.est_une_direction(champ):
+                                directions.add(champ)
                         except (TypeError, ValueError):
                             pass
                         break
@@ -1705,6 +1880,10 @@ class CoupeGeologiqueMixin:
                     sens="droite", sens_auto=True, actif=True,
                     source=source, source_init=source, commentaire=commentaire,
                     azimut_coupe=az_section))
+        for champ in sorted(directions):
+            self._cglog("⚠ Failles : « %s » est lu comme la direction du plan, "
+                        "qui plonge donc à 90° à droite. Vérifiez-le."
+                        % champ)
         # Un « contact » qui tombe sur la trace d'une faille n'est pas une
         # limite stratigraphique : c'est une juxtaposition tectonique. Il est
         # marqué comme tel, pour ne servir ni à ordonner la série, ni à
@@ -1713,8 +1892,12 @@ class CoupeGeologiqueMixin:
         anormaux = 0
         for it in modele["interfaces"]:
             it["anormal"] = any(abs(it["x"] - fa["x"]) <= tolerance
-                                for fa in modele["failles"])
-            if it["anormal"]:
+                                for fa in modele["failles"]) \
+                or bool(it.get("depot"))
+            if it.get("depot"):
+                it["commentaire"] = ((it.get("commentaire", "") + " ; ").lstrip(
+                    " ;") + "bord d'un dépôt superficiel")
+            elif it["anormal"]:
                 anormaux += 1
                 it["commentaire"] = ((it.get("commentaire", "") + " ; ").lstrip(" ;")
                                      + "contact anormal (sur une faille)")
@@ -1767,11 +1950,11 @@ class CoupeGeologiqueMixin:
     def _cg_colonne_initiale(self, modele):
         """Ordonne les formations traversées et estime leurs épaisseurs.
 
-        L'ordre stratigraphique n'est pas donné par la carte : il est déduit du
-        sens du pendage. Dans une série monoclinale, la direction vers laquelle
-        les couches plongent est celle des terrains les plus récents — on
-        descend la série en remontant le pendage. L'ordre proposé suit cette
-        règle et se corrige à la main : c'est une lecture, pas une mesure.
+        L'ordre stratigraphique n'est pas donné par la carte : chaque contact le
+        dit, en comparant son pendage à la pente du terrain. La formation qui
+        est au-dessus de la couche est la plus récente, sauf série renversée.
+        L'ordre proposé se corrige à la main : c'est une lecture, pas une
+        mesure.
 
         L'épaisseur d'une formation encadrée par deux contacts qui affleurent
         est en revanche mesurable : c'est la distance perpendiculaire entre les
@@ -1782,11 +1965,18 @@ class CoupeGeologiqueMixin:
         if not bandes:
             return
 
-        pentes = {}
+        descr = modele.get("descriptions", {})
+        depots = {b["formation"] for b in bandes if cs.superficiel(
+            b["formation"], descr.get(b["formation"], ""))}
+        if len({b["formation"] for b in bandes} - depots) < 2:
+            depots = set()                       # il ne resterait pas de série
         for it in interfaces:
-            pentes[it["nom"]] = cg.apparent_slope(it["pendage"], it["azimut"],
-                                                  it.get("azimut_coupe", 0.0))
-        pente_moy = (sum(pentes.values()) / len(pentes)) if pentes else 0.0
+            if it.get("depot") and not depots:
+                it["depot"] = it["anormal"] = False
+        # une pente par contact, et non par nom : sur les deux flancs d'un pli
+        # le même contact plonge des deux côtés
+        pentes = [cs.pente_de(it) for it in interfaces]
+        pente_moy = sum(pentes) / len(pentes) if pentes else 0.0
 
         # position moyenne de chaque formation, pondérée par la largeur de bande
         milieu, poids = {}, {}
@@ -1797,23 +1987,22 @@ class CoupeGeologiqueMixin:
             poids[nom] = poids.get(nom, 0.0) + largeur
         centre = {nom: milieu[nom] / poids[nom] for nom in milieu}
 
-        # Chaque contact dit lui-même qui est au-dessus : du côté vers lequel
-        # l'interface plonge, on monte dans la série. Une structure plissée
-        # donne des pendages de signes opposés, mais chaque contact reste
-        # lisible isolément — d'où un vote contact par contact, plus robuste
-        # qu'un classement d'après le pendage moyen, qui s'annule dans un pli.
+        # Chaque contact dit lui-même qui est au-dessus : la couche comparée à
+        # la pente du terrain. Un pendage que rien n'appuie pèse moins.
         votes = {}
-        for it in interfaces:
+        for it, pente in zip(interfaces, pentes):
             if it.get("anormal"):
                 continue
             g, d = it.get("formation_gauche"), it.get("formation_droite")
             if g not in centre or d not in centre or g == d:
                 continue
-            pente = pentes.get(it["nom"], 0.0)
-            if abs(pente) < 1e-6:
+            cote, net = cg.upper_side(pente, it.get("pente_sol", 0.0))
+            poids_ = net * {"defaut": .2, "mnt": .6 if it.get("fiable", True)
+                            else .2}.get(it.get("source"), 1.0)
+            if net < .02:
                 continue
-            jeune, vieux = (d, g) if pente < 0 else (g, d)
-            votes[(jeune, vieux)] = votes.get((jeune, vieux), 0) + 1
+            jeune, vieux = (d, g) if cote > 0 else (g, d)
+            votes[(jeune, vieux)] = votes.get((jeune, vieux), 0) + poids_
         if votes:
             signe = -1.0 if pente_moy < 0 else 1.0
             ordre = cg.order_formations(
@@ -1824,41 +2013,44 @@ class CoupeGeologiqueMixin:
             # la série étant du côté vers lequel la série plonge en moyenne
             ordre = sorted(centre, key=lambda n: centre[n], reverse=(pente_moy < 0))
 
+        # les dépôts superficiels à part, en tête : ils recouvrent tout
+        ordre = [n for n in ordre if n in depots] + \
+            [n for n in ordre if n not in depots]
+
         couleurs = {}
         for b in bandes:
             couleurs.setdefault(b["formation"], b["couleur"])
 
-        # contacts observés, repérés par la paire de formations
-        contacts = {}
-        for it in interfaces:
-            if it.get("anormal"):
+        # L'épaisseur se mesure sur une bande de terrain bordée par ses deux
+        # limites : sa voisine du dessus d'un côté, celle du dessous de l'autre.
+        vues = {}
+        for (i1, a), (i2, b) in zip(list(enumerate(interfaces))[:-1],
+                                    list(enumerate(interfaces))[1:]):
+            nom = a.get("formation_droite")
+            if nom != b.get("formation_gauche") or a.get("anormal") \
+                    or b.get("anormal") or nom not in ordre:
                 continue
-            cle = frozenset((it.get("formation_gauche"), it.get("formation_droite")))
-            contacts.setdefault(cle, []).append(it)
-
-        ancien = {}
-        precedent = getattr(self, "_cg_modele", None)
-        if isinstance(precedent, dict):
-            for u in precedent.get("colonne", []):
-                if u.get("origine") == "saisie":
-                    ancien[u.get("formation")] = float(u.get("epaisseur", 0.0))
+            j = ordre.index(nom)
+            if {ordre.index(a["formation_gauche"]),
+                    ordre.index(b["formation_droite"])} == {j - 1, j + 1}:
+                vues.setdefault(nom, []).append(cg.thickness_between(
+                    a["x"], a["z"], b["x"], b["z"],
+                    0.5 * (pentes[i1] + pentes[i2])))
 
         colonne = []
         for i, nom in enumerate(ordre):
             epaisseur, origine = 0.0, "à saisir"
-            haut = contacts.get(frozenset((ordre[i - 1], nom))) if i > 0 else None
-            bas = contacts.get(frozenset((nom, ordre[i + 1]))) if i + 1 < len(ordre) else None
-            if haut and bas:
-                a, b = haut[0], bas[0]
-                pente = 0.5 * (pentes.get(a["nom"], 0.0) + pentes.get(b["nom"], 0.0))
-                epaisseur = cg.thickness_between(a["x"], a["z"], b["x"], b["z"], pente)
-                origine = "affleurement"
-            if nom in ancien:
-                epaisseur, origine = ancien[nom], "saisie"
+            if vues.get(nom):
+                q = sorted(vues[nom])
+                epaisseur, origine = q[len(q) // 2], "affleurement"
+            if nom in depots:
+                origine = "dépôt superficiel"
             colonne.append(dict(formation=nom, epaisseur=round(epaisseur, 1),
                                 epaisseur_init=round(epaisseur, 1),
                                 origine=origine, ordre=i + 1,
-                                description=modele.get("descriptions", {}).get(nom, ""),
+                                description=descr.get(nom, ""),
+                                superficiel=nom in depots,
+                                superficiel_init=nom in depots,
                                 couleur=couleurs.get(nom, "")))
         modele["colonne"] = colonne
 
@@ -1874,19 +2066,58 @@ class CoupeGeologiqueMixin:
         if interfaces:
             ref = sorted([i for i in interfaces if i.get("actif", True)] or interfaces,
                          key=qualite)[0]
-            if isinstance(precedent, dict) and precedent.get("ref_nom") in \
-                    [i["nom"] for i in interfaces]:
-                modele["ref_nom"] = precedent["ref_nom"]
-            else:
-                modele["ref_nom"] = ref["nom"]
-        if isinstance(precedent, dict) and precedent.get("charnieres"):
-            modele["charnieres"] = [dict(c) for c in precedent["charnieres"]]
+            modele["ref_nom"] = ref["nom"]
 
         connues = sum(1 for u in colonne if u["epaisseur"] > 0)
         self._cglog("Colonne : %d formations, %d épaisseur(s) estimée(s) sur "
                     "affleurement — ordre proposé du plus récent au plus ancien : %s"
                     % (len(colonne), connues,
-                       " → ".join(u["formation"] or "?" for u in colonne)))
+                       " → ".join(u["formation"] or "?" for u in colonne
+                                  if not u["superficiel"])))
+        if depots:
+            self._cglog("Dépôts superficiels, posés sur la série : %s. À "
+                        "corriger dans l'onglet « Colonne » si c'est faux."
+                        % ", ".join(sorted(depots)))
+
+    def _cg_pendages(self, modele):
+        """Les mesures structurales proches du tracé, hors des contacts : elles
+        guident les couches entre deux affleurements."""
+        modele["pendages"] = L = []
+        if self.chkCgSansMesures.isChecked():
+            return
+        lyr = self.get_layer_by_combo(self.comboCgMesures)
+        champ_p = self.comboCgChampPendage.currentText()
+        champ_a = self.comboCgChampAzimut.currentText()
+        if not isinstance(lyr, QgsVectorLayer) or not champ_p or not champ_a \
+                or lyr.geometryType() != QgsWkbTypes.PointGeometry:
+            return
+        xf = QgsCoordinateTransform(lyr.crs(), modele["crs"],
+                                    QgsProject.instance())
+        rayon = float(self.spinCgRayonMesure.value())
+        for f in lyr.getFeatures():
+            if f.geometry().isEmpty():
+                continue
+            try:
+                p = xf.transform(QgsPointXY(f.geometry().asPoint()))
+                pendage = float(f[champ_p])
+                azimut = cg.dip_azimuth_from_field(f[champ_a], champ_a)
+            except (TypeError, ValueError):
+                continue
+            x, ecart = cg.project_on_trace(modele["trace"], (p.x(), p.y()))[:2]
+            if abs(ecart) > rayon or not (modele["x_min"] < x < modele["x_max"]):
+                continue
+            _xy, az = cg.point_at_distance(modele["trace"], x)
+            L.append(dict(x=x, z=_z_topo(modele["topo"], x), pendage=pendage,
+                          azimut=azimut, azimut_coupe=az, source="mesure",
+                          pendage_init=pendage, azimut_init=azimut,
+                          actif=True, commentaire="mesure à %.0f m du tracé"
+                          % abs(ecart)))
+        L.sort(key=lambda q: q["x"])
+        if champ_a and cg.est_une_direction(champ_a):
+            self._cglog("⚠ Mesures : « %s » est lu comme la direction du plan, "
+                        "qui plonge donc à 90° à droite. Vérifiez-le." % champ_a)
+        if L:
+            self._cglog("Mesures le long du tracé : %d." % len(L))
 
     # -- 5c) projection d'objets 3D ---------------------------------------
     def _cg_projections(self, modele):
@@ -2050,6 +2281,8 @@ class CoupeGeologiqueMixin:
         for ch in modele.get("charnieres", []):
             ch["bloc"] = self._cg_bloc_de(modele, ch.get("x", 0.0),
                                           ch.get("z", 0.0) + 1.0)
+        for q in modele.get("pendages") or []:
+            q["bloc"] = self._cg_bloc_de(modele, q["x"], q["z"])
 
         # regroupement des occurrences d'un même contact (plis), par compartiment
         groupes = {}
@@ -2083,7 +2316,9 @@ class CoupeGeologiqueMixin:
                 for o in occurrences:
                     o["methode"] = "busk"
                 courbe = cg.busk_curve(controles_tous, x_min, x_max, z_min, z_max)
-                morceaux = self._cg_appliquer_failles(modele, courbe)
+                premier = occurrences[0]
+                morceaux = self._cg_appliquer_failles(
+                    modele, courbe, (premier["x"], premier["z"] - 1.0))
                 for o in occurrences:
                     o["courbe_brute"] = courbe if o is occurrences[0] else []
                     o["courbe"] = morceaux if o is occurrences[0] else []
@@ -2092,17 +2327,26 @@ class CoupeGeologiqueMixin:
                     courbe = cg.planar_interface(x0, z0, pente, x_min, x_max,
                                                  z_min, z_max)
                     o["courbe_brute"] = courbe
-                    o["courbe"] = self._cg_appliquer_failles(modele, courbe)
+                    o["courbe"] = self._cg_appliquer_failles(
+                        modele, courbe, (x0, z0 - 1.0))
         for it in modele["interfaces"]:
             if not it.get("actif", True):
                 it["courbe"] = []
                 it["courbe_brute"] = []
             it["ecart_colonne"] = None
 
-        modele["limites"] = []
-        modele["blocs"] = []
+        modele["limites"], modele["accord"], modele["champs"] = [], None, {}
+        blocs, modele["blocs"] = modele["blocs"], []
         if getattr(self, "chkCgPropager", None) is not None and self.chkCgPropager.isChecked():
             try:
+                if self.chkCgContacts.isChecked() and len(cs.serie(modele)) > 1:
+                    modele["blocs"] = blocs
+                    if cs.Constructeur(
+                            modele, self._cg_domaine(modele),
+                            lambda x, z: self._cg_bloc_de(modele, x, z),
+                            self._cglog).construire(blocs):
+                        return
+                    modele["blocs"] = []
                 self._cg_propager(modele)
             except Exception as e:
                 import traceback
@@ -2114,7 +2358,7 @@ class CoupeGeologiqueMixin:
         else:
             self._cg_polygones(modele)
 
-    def _cg_appliquer_failles(self, modele, courbe):
+    def _cg_appliquer_failles(self, modele, courbe, ancre=None):
         # une interface n'existe pas au-dessus du relief : la roche a été érodée
         morceaux = cg.clip_below_topography(courbe, modele["topo"], marge=0.5)
         for fa in modele["failles"]:
@@ -2128,7 +2372,7 @@ class CoupeGeologiqueMixin:
                           sens_auto=fa.get("sens_auto", True))
             suite = []
             for m in morceaux:
-                suite.extend(cg.apply_fault(m, faille))
+                suite.extend(cg.apply_fault(m, faille, ancre=ancre))
             morceaux = [m for m in suite if len(m) >= 2]
         return morceaux
 
@@ -2153,7 +2397,7 @@ class CoupeGeologiqueMixin:
         série au-dessus de celle du compartiment chevauché : le redoublement
         apparaît alors de lui-même, sans avoir à le dessiner.
         """
-        colonne = modele.get("colonne") or []
+        colonne = cs.serie(modele)
         if len(colonne) < 2:
             self._cglog("Propagation : il faut au moins deux formations dans la "
                         "colonne.")
@@ -2525,7 +2769,7 @@ class CoupeGeologiqueMixin:
         """
         domaine = self._cg_domaine(modele)
         limites = modele["limites"]
-        colonne = modele["colonne"]
+        colonne = cs.serie(modele)
         blocs = modele.get("blocs") or [dict(index=0, geom=domaine,
                                              vecteur=(0.0, 0.0))]
         hauteur = max(10.0, modele["z_max"] - modele["z_min"])
@@ -2572,7 +2816,7 @@ class CoupeGeologiqueMixin:
                         continue
                     polygones.append((anneau, u.get("couleur", "#CCCCCC"),
                                       u["formation"]))
-        modele["polygones"] = polygones
+        modele["polygones"] = polygones + cs.depots(modele)
         self._cglog("Formations refermées : %d polygone(s) pour %d terme(s) de la "
                     "colonne et %d compartiment(s)"
                     % (len(polygones), len(colonne), len(blocs)))
@@ -2983,8 +3227,6 @@ class CoupeGeologiqueMixin:
         couches : confondre l'un avec l'autre est l'erreur classique du
         dessin de coupe.
         """
-        import textwrap
-        descriptions = modele.get("descriptions", {})
         topo = modele["topo"]
         contacts = sorted([it for it in modele["interfaces"]
                            if it.get("actif", True)], key=lambda i: i["x"])
@@ -3207,6 +3449,11 @@ class CoupeGeologiqueMixin:
         ax.grid(True, linestyle="--", alpha=0.3)
         poignees, etiquettes = ax.get_legend_handles_labels()
         uniques = dict(zip(etiquettes, poignees))
+        # la légende suit la colonne, de la plus récente à la plus ancienne
+        rang = {u["formation"]: i for i, u in enumerate(
+            modele.get("colonne") or [])}
+        uniques = dict(sorted(uniques.items(),
+                              key=lambda q: rang.get(q[0], len(rang))))
         if uniques:
             ax.legend(uniques.values(), uniques.keys(), fontsize=8,
                       loc="upper left", bbox_to_anchor=(0.0, -0.12),
@@ -3230,10 +3477,12 @@ class CoupeGeologiqueMixin:
         for anneau, _couleur, nom in polygones:
             if not nom or len(anneau) < 3 or abs(_aire(anneau)) < seuil:
                 continue
-            x, z = _centre(anneau)
+            x, z = _au_milieu(anneau)
             if not (modele["x_min"] <= x <= modele["x_max"]
                     and modele["z_min"] <= z <= modele["z_max"]):
                 continue
+            demi = min(.0036 * W * len(nom), .4 * W)          # la moitié du nom
+            x = min(max(x, modele["x_min"] + demi), modele["x_max"] - demi)
             trop_pres = any(abs(x - px) < 0.05 * W and abs(z - pz) < 0.08 * H
                             for px, pz, _n in posees)
             deja = any(n == nom and abs(x - px) < 0.25 * W
@@ -3244,27 +3493,107 @@ class CoupeGeologiqueMixin:
                     color="#1a1a1a", path_effects=halo, clip_on=True)
             posees.append((x, z, nom))
 
-    # -- 8) seconde fenêtre ------------------------------------------------
+    # -- 8) garder l'interprétation ----------------------------------------
+    def _cg_fichier_etat(self, nom):
+        return os.path.join(self._cg_out_dir(),
+                            self._cg_safe(nom) + "_interpretation.json")
+
+    def _cg_garder(self, modele):
+        """Écrit les corrections dans le projet QGIS et à côté des sorties."""
+        import json
+        etat = ce.extraire(modele)
+        cle = "coupe_geologique/" + self._cg_safe(modele["nom"])
+        projet, fichier = QgsProject.instance(), self._cg_fichier_etat(
+            modele["nom"])
+        if not etat:
+            projet.removeEntry("SpeleoTools", cle)
+            if os.path.exists(fichier):
+                os.remove(fichier)
+            return
+        etat["date"] = QtCore.QDateTime.currentDateTimeUtc().toString(
+            Qt.DateFormat.ISODate)
+        texte = json.dumps(etat, ensure_ascii=False, indent=1)
+        projet.writeEntry("SpeleoTools", cle, texte)
+        try:
+            with open(fichier, "w", encoding="utf-8") as f:
+                f.write(texte)
+        except OSError as e:
+            self._cglog("⚠ Corrections gardées dans le projet QGIS seulement : "
+                        "%s" % e)
+
+    def _cg_etat_garde(self, nom):
+        """Les corrections de cette coupe : les plus récentes des deux."""
+        import json
+        textes = [QgsProject.instance().readEntry(
+            "SpeleoTools", "coupe_geologique/" + self._cg_safe(nom), "")[0]]
+        try:
+            with open(self._cg_fichier_etat(nom), encoding="utf-8") as f:
+                textes.append(f.read())
+        except OSError:
+            pass
+        etats = []
+        for t in textes:
+            try:
+                e = json.loads(t) if t else None
+            except ValueError:
+                self._cglog("⚠ Un fichier de corrections est illisible : il "
+                            "est ignoré.")
+                continue
+            if isinstance(e, dict) and e.get("version") == ce.VERSION:
+                etats.append(e)
+        return max(etats, key=lambda e: e.get("date", ""), default={})
+
+    def _cg_reprendre(self, modele):
+        """Remet en place ce qui avait été corrigé à la main."""
+        etat = self._cg_etat_garde(modele["nom"])
+        if not etat:
+            return
+        n, perdues = ce.appliquer(modele, etat)
+        if n:
+            self._cglog("Corrections reprises de la dernière fois : %d. Pour "
+                        "repartir du calcul : « Tableaux », puis « Tout "
+                        "reprendre comme calculé »." % n)
+        if perdues:
+            self._cglog("⚠ Corrections qui n'ont plus leur place sur ce tracé : "
+                        "%s." % ", ".join(perdues))
+
+    # -- 9) seconde fenêtre ------------------------------------------------
     def _cg_ouvrir_editeur(self):
         if self._cg_modele is None:
             QtWidgets.QMessageBox.information(
                 self, "Coupe géologique", "Construisez d'abord la coupe.")
             return
 
+        def calculer(modele):
+            """Sans toucher aux couches ; rend ce qu'il y aurait au journal."""
+            self._cg_muet = []
+            try:
+                self._cg_calculer(modele)
+                return self._cg_muet
+            finally:
+                self._cg_muet = None
+
         def appliquer(modele, exporter):
-            self._cg_calculer(modele)
+            messages = calculer(modele)
+            for m in messages:
+                self._cglog(m)
             self._cg_publier(modele, exporter=exporter)
             self._cglog("↻ Coupe mise à jour (%d interfaces actives)."
                         % sum(1 for i in modele["interfaces"] if i.get("actif", True)))
+            return messages
 
-        if self._cg_dialog is None:
-            self._cg_dialog = EditeurInterfaces(self._cg_modele, appliquer, self,
-                                                on_canevas=self._cg_canevas)
-        else:
-            self._cg_dialog.modele = self._cg_modele
-            self._cg_dialog.on_apply = appliquer
-            self._cg_dialog.remplir()
-            self._cg_dialog.apercu.dessiner(self._cg_modele)
+        if self._cg_dialog is not None:
+            self._cg_dialog._a_reporter = False
+            self._cg_dialog.close()
+            self._cg_dialog.deleteLater()
+        self._cg_dialog = EditeurInterfaces(
+            self._cg_modele, appliquer, self, on_canevas=self._cg_canevas,
+            on_calcul=calculer, on_garder=self._cg_garder)
+        self._cg_dialog.spinExag.setValue(float(self.spinCgExag.value()))
+        contacts = self.chkCgContacts.isChecked()
+        for w in (self._cg_dialog.labRef, self._cg_dialog.comboRef):
+            w.setVisible(not contacts)
+        self._cg_dialog.table.setColumnHidden(6, contacts)    # planaire, Busk
         self._cg_dialog.show()
         self._cg_dialog.raise_()
 
@@ -3312,6 +3641,20 @@ def _aire(anneau):
     for (x1, z1), (x2, z2) in zip(anneau, anneau[1:] + anneau[:1]):
         s += x1 * z2 - x2 * z1
     return 0.5 * s
+
+
+def _au_milieu(anneau):
+    """Où écrire un nom dans un anneau : le centre du plus grand cercle qu'il
+    contient. Le centre de gravité d'une couche plissée tombe dans une autre."""
+    try:
+        g = QgsGeometry.fromPolygonXY([[QgsPointXY(*p) for p in anneau]])
+        g = g.makeValid() if not g.isGeosValid() else g
+        p, _r = g.poleOfInaccessibility(max(1.0, g.boundingBox().width() / 200))
+        if not p.isEmpty():
+            return p.asPoint().x(), p.asPoint().y()
+    except (TypeError, ValueError):
+        pass
+    return _centre(anneau)
 
 
 def _centre(anneau):
